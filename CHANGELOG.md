@@ -73,7 +73,8 @@ before you apply. The changes that need a decision or an action:
   disappears without a `moved` block in `refactoring.tf` (a rename the upgrade
   would turn into a destroy and recreate, which for the database is data loss).
   Intended removals go in `tests/resource-addresses-allowed.txt`. The two
-  customer-managed cluster examples cannot plan under mocks and are skipped.
+  customer-managed cluster examples cannot plan under mocks and are skipped by
+  name; any other example that fails to plan fails the job.
 - `tests/scripts/check-webhook-routes.sh`, CI-gated as a new `webhook-routes`
   job (`task webhook-routes`): fails the build when
   `local.n8n_webhook_path_prefixes` and the routes n8n registers disagree.

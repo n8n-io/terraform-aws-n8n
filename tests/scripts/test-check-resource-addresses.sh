@@ -5,7 +5,7 @@
 # Usage: tests/scripts/test-check-resource-addresses.sh
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/resource-addresses.sh
+# shellcheck source=SCRIPTDIR/lib/resource-addresses.sh
 source "$SCRIPT_DIR/lib/resource-addresses.sh"
 
 T="$(mktemp -d)"
@@ -43,6 +43,40 @@ moved {
 TF
 expect "moved_pairs" $'aws_db_instance.n8n\taws_db_instance.n8n[0]\nmodule.old\tmodule.new' "$(moved_pairs "$T/m")"
 
+# module_calls / scoped_pairs: a fixture tree shaped like this repo. The root
+# module declares a block, calls a submodule that declares its own, and an
+# example calls the root as "n8n" plus a registry module that is ignored.
+mkdir -p "$T/tree/modules/sub" "$T/tree/examples/ex"
+cat >"$T/tree/refactoring.tf" <<'TF'
+moved {
+  from = aws_s3_bucket.n8n
+  to   = aws_s3_bucket.n8n[0]
+}
+TF
+cat >"$T/tree/controllers.tf" <<'TF'
+module "controllers" {
+  source = "./modules/sub"
+}
+TF
+cat >"$T/tree/modules/sub/a.tf" <<'TF'
+moved {
+  from = aws_iam_role.lbc
+  to   = aws_iam_role.lbc[0]
+}
+TF
+cat >"$T/tree/examples/ex/main.tf" <<'TF'
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "~> 5.0"
+}
+
+module "n8n" {
+  source = "../.."
+}
+TF
+expect "module_calls" "n8n	$(cd "$T/tree" && pwd)" "$(module_calls "$T/tree/examples/ex")"
+expect "scoped_pairs" $'module.n8n.aws_s3_bucket.n8n\tmodule.n8n.aws_s3_bucket.n8n[0]\nmodule.n8n.module.controllers.aws_iam_role.lbc\tmodule.n8n.module.controllers.aws_iam_role.lbc[0]' "$(scoped_pairs "$T/tree/examples/ex" | sort)"
+
 printf 'module.n8n.aws_db_instance.n8n\nmodule.n8n.aws_s3_bucket.n8n\nmodule.n8n.module.old.aws_a.b["k"]\nmodule.n8n.aws_kept.k\nmodule.n8n.aws_db_instance.n8n_replica\n' | sort >"$T/old"
 printf 'module.n8n.aws_kept.k\nmodule.n8n.aws_db_instance.n8n[0]\nmodule.n8n.module.new.aws_a.b["k"]\nmodule.n8n.aws_s3_bucket.n8n[0]\n' | sort >"$T/new"
 
@@ -52,16 +86,23 @@ printf '' >"$T/none"
 expect "uncovered without moved" "$(grep -v aws_kept "$T/old" | sort)" "$(uncovered_removals "$T/old" "$T/new" "$T/none" | sort)"
 
 # from+to present in the new plan covers the address, instance and module forms.
-printf 'aws_db_instance.n8n\taws_db_instance.n8n[0]\naws_s3_bucket.n8n\taws_s3_bucket.n8n[0]\nmodule.old\tmodule.new\n' >"$T/pairs"
+printf 'module.n8n.aws_db_instance.n8n\tmodule.n8n.aws_db_instance.n8n[0]\nmodule.n8n.aws_s3_bucket.n8n\tmodule.n8n.aws_s3_bucket.n8n[0]\nmodule.n8n.module.old\tmodule.n8n.module.new\n' >"$T/pairs"
 expect "covered by moved" "module.n8n.aws_db_instance.n8n_replica" "$(uncovered_removals "$T/old" "$T/new" "$T/pairs")"
 
 # A moved block whose target the new plan does not create covers nothing.
-printf 'aws_s3_bucket.n8n\taws_s3_bucket.somewhere_else\n' >"$T/pairs2"
+printf 'module.n8n.aws_s3_bucket.n8n\tmodule.n8n.aws_s3_bucket.somewhere_else\n' >"$T/pairs2"
 printf 'module.n8n.aws_s3_bucket.n8n\n' >"$T/old3"
 expect "moved target absent" "module.n8n.aws_s3_bucket.n8n" "$(uncovered_removals "$T/old3" "$T/new" "$T/pairs2")"
 
+# A block scoped to one module does not cover a same-named resource in another
+# (here: the example's own root-level resource of the same type and name).
+printf 'aws_s3_bucket.n8n\n' >"$T/old4"
+printf 'aws_s3_bucket.renamed\n' >"$T/new4"
+cat "$T/new" >>"$T/new4"
+expect "no cross-module cover" "aws_s3_bucket.n8n" "$(uncovered_removals "$T/old4" "$T/new4" "$T/pairs")"
+
 # An allowlisted address (empty target) is covered.
-printf 'aws_s3_bucket.n8n\t\n' >"$T/pairs3"
+printf 'module.n8n.aws_s3_bucket.n8n\t\n' >"$T/pairs3"
 expect "allowlisted" "" "$(uncovered_removals "$T/old3" "$T/new" "$T/pairs3")"
 
 # An address still in the new plan is never reported.

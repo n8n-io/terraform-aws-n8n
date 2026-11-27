@@ -11,31 +11,42 @@
 # ref (default: the latest release tag) and at the working tree, lists the
 # managed-resource addresses each plan creates, and fails on any address the
 # base plan has and the new one lacks, unless a `moved` block in the working
-# tree names it as `from` and its `to` is an address the new plan creates. The plan is a `terraform test` run built from the header of the
-# example's own tests/defaults.tftest.hcl (its mock_provider blocks and
-# `variables`), so each side is planned with the inputs and mocks that side's
-# tests already use, and no AWS credentials are needed.
+# tree accounts for it. A block accounts for an address when its `from` names
+# it and its `to` is an address the new plan creates. Blocks are read from the
+# example and every local module it calls, and scoped to the module that
+# declares them, so refactoring.tf's blocks apply under `module.n8n.` and
+# modules/controllers' under `module.n8n.module.controllers.`.
+#
+# The plan is a `terraform test` run built from the header of the example's
+# own tests/defaults.tftest.hcl (its mock_provider blocks and `variables`), so
+# each side is planned with the inputs and mocks that side's tests already
+# use, and no AWS credentials are needed.
 #
 # What it cannot see: a replacement caused by an attribute change (a changed
 # name, an immutable argument) rather than an address change, anything behind
-# a toggle the example leaves off, and the base plan of an example that did
-# not exist or could not plan at the base ref (reported as SKIP, not as a
-# pass). It is a guard for the most dangerous case, not an upgrade rehearsal.
+# a toggle the example leaves off, an example new since the base ref, and the
+# examples in EXPECTED_SKIPS below, which cannot plan under mocks at all. Each
+# of those is reported as SKIP, not as a pass. Any other example that fails to
+# plan, on either side, is an error: a flaky provider download must not turn
+# into a silently unchecked example. It is a guard for the most dangerous
+# case, not an upgrade rehearsal.
 #
 # Requires: terraform, git, bash, awk, sed. Run from anywhere in the repo.
 #
 # Usage: tests/scripts/check-resource-addresses.sh [BASE_REF]
 #   BASE_REF defaults to the highest X.Y.Z (or vX.Y.Z) tag. In CI the checkout
 #   must include tags (fetch-depth: 0).
-# Exit: 0 clean (or nothing comparable), 1 removed addresses without a `moved`
-#   block, 2 the check could not run (no base ref, plan failure on the working tree).
+# Exit: 0 clean, 1 removed addresses without a `moved` block, 2 the check
+#   could not run (no base ref, an example that should plan did not, or
+#   nothing was compared). 2 wins over 1.
 #
-# Env: EXAMPLES overrides the space-separated example list.
+# Env: EXAMPLES overrides the space-separated example list; EXPECTED_SKIPS
+#   overrides the list of examples that are never planned (see below).
 
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-# shellcheck source=lib/resource-addresses.sh
+# shellcheck source=SCRIPTDIR/lib/resource-addresses.sh
 source "$SCRIPT_DIR/lib/resource-addresses.sh"
 cd "$REPO_ROOT"
 
@@ -43,6 +54,13 @@ cd "$REPO_ROOT"
 export GODADDY_API_KEY="${GODADDY_API_KEY:-stub}" GODADDY_API_SECRET="${GODADDY_API_SECRET:-stub}"
 # An exported TF_VAR_* would override the test files' own variables.
 while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep '^TF_VAR_' || true)
+
+# Examples that cannot complete a plan under mocks, on any ref. Their test
+# files explain why (create_eks = false reads a data source that stays unknown
+# under mocks). They are not planned at all. If that ever changes, remove the
+# entry here so the example is checked. Overridable from the environment, which
+# is how the error path is exercised (EXPECTED_SKIPS= EXAMPLES=customer-managed-cluster).
+EXPECTED_SKIPS="${EXPECTED_SKIPS-customer-managed-cluster customer-managed-everything}"
 
 EXAMPLES="${EXAMPLES:-$(find examples -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort | tr '\n' ' ')}"
 
@@ -81,7 +99,12 @@ plan_example() {
   if ! (cd "$dir" && terraform init -backend=false -input=false -no-color >"$log" 2>&1 \
     && terraform test -verbose -no-color -filter=tests/zz-resource-addresses.tftest.hcl >>"$log" 2>&1); then
     rm -f "$gen"
-    tail -5 "$log" >&2
+    # The log's tail is only the runner's "Failure! 0 passed" summary. The
+    # cause is an `Error:` or, under `terraform test`, a check-block
+    # `Warning:` (which fails the run); print each heading with the location
+    # line under it. Fall back to the tail if there is none.
+    { grep -E -A2 '^(Error:|Warning: Check block)' "$log" | grep -E '^(Error|Warning)|^  on ' \
+      || tail -5 "$log"; } >&2
     return 1
   fi
   rm -f "$gen"
@@ -89,40 +112,50 @@ plan_example() {
   [[ -s "$out" ]] || { echo "plan produced no resource addresses" >&2; return 1; }
 }
 
-# The working tree is planned in place (the generated test file is removed
-# straight after); the base tree is already a throwaway copy.
-froms="$WORK/froms"
-{
-  moved_pairs "$REPO_ROOT"
-  # Removals made on purpose: "address<TAB>" pairs with no target.
-  [[ -f tests/resource-addresses-allowed.txt ]] && sed -e 's/[[:space:]]*#.*//' -e '/^[[:space:]]*$/d' -e 's/$/\t/' tests/resource-addresses-allowed.txt
-  true
-} | sort -u >"$froms"
-echo "moved blocks / allowed removals: $(wc -l <"$froms" | tr -d ' ')"
+# Removals made on purpose: full addresses, `#` comments allowed. Turned into
+# "address<TAB>" pairs with no target, which uncovered_removals accepts as-is.
+allowed="$WORK/allowed"
+if [[ -f tests/resource-addresses-allowed.txt ]]; then
+  awk '{ sub(/[[:space:]]*#.*/, ""); gsub(/[[:space:]]/, "") } $0 != "" { print $0 "\t" }' \
+    tests/resource-addresses-allowed.txt >"$allowed"
+else
+  : >"$allowed"
+fi
 
 status=0
 checked=0
 for ex in $EXAMPLES; do
-  old="$WORK/old-$ex.txt" new="$WORK/new-$ex.txt"
-  if ! plan_example "$WORK/base" "$ex" "$old" 2>"$WORK/err-old"; then
-    echo "SKIP  $ex: no base plan at $base_ref (absent at that ref, or cannot plan under mocks)"
+  if [[ " $EXPECTED_SKIPS " == *" $ex "* ]]; then
+    echo "SKIP  $ex: cannot plan under mocks (EXPECTED_SKIPS)"
     continue
   fi
-  if ! plan_example "$REPO_ROOT" "$ex" "$new" 2>"$WORK/err-new"; then
-    echo "ERROR $ex: the working tree does not plan under mocks" >&2
-    cat "$WORK/err-new" >&2
+  if [[ ! -d "$WORK/base/examples/$ex" ]]; then
+    echo "SKIP  $ex: new since $base_ref, nothing to compare"
+    continue
+  fi
+  old="$WORK/old-$ex.txt" new="$WORK/new-$ex.txt" pairs="$WORK/pairs-$ex.txt"
+  if ! plan_example "$WORK/base" "$ex" "$old" 2>"$WORK/err-old"; then
+    echo "ERROR $ex: did not plan at $base_ref (add it to EXPECTED_SKIPS only if it never can):" >&2
+    sed 's/^/        /' "$WORK/err-old" >&2
     status=2
     continue
   fi
+  if ! plan_example "$REPO_ROOT" "$ex" "$new" 2>"$WORK/err-new"; then
+    echo "ERROR $ex: the working tree does not plan under mocks:" >&2
+    sed 's/^/        /' "$WORK/err-new" >&2
+    status=2
+    continue
+  fi
+  { scoped_pairs "$REPO_ROOT/examples/$ex"; cat "$allowed"; } | sort -u >"$pairs"
   checked=$((checked + 1))
-  missing="$(uncovered_removals "$old" "$new" "$froms")"
+  missing="$(uncovered_removals "$old" "$new" "$pairs")"
   removed_total="$(comm -23 "$old" "$new" | wc -l | tr -d ' ')"
   if [[ -n "$missing" ]]; then
     echo "FAIL  $ex: $(echo "$missing" | wc -l | tr -d ' ') address(es) gone since $base_ref with no moved block:"
     printf '        %s\n' "$missing"
     [[ "$status" -eq 2 ]] || status=1
   else
-    echo "OK    $ex: $removed_total address(es) changed since $base_ref, all covered by moved blocks"
+    echo "OK    $ex: $(wc -l <"$old" | tr -d ' ') addresses at $base_ref, $removed_total gone, all accounted for"
   fi
 done
 
@@ -133,7 +166,7 @@ A removed address means the upgrade destroys that resource and creates its
 replacement. If the resource was renamed or re-keyed, add a \`moved\` block to
 refactoring.tf (and never delete one). If it was removed on purpose, that is a
 breaking change: record it in CHANGELOG.md and add the address to
-tests/resource-addresses-allowed.txt.
+tests/resource-addresses-allowed.txt (full address, as printed above).
 MSG
 fi
 [[ "$checked" -gt 0 ]] || { echo "nothing compared" >&2; [[ "$status" -ne 0 ]] || status=2; }
