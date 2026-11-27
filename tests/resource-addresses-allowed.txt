@@ -1,0 +1,6 @@
+# Resource addresses that may disappear between the last release and this
+# branch without a `moved` block, because the removal is intended and the
+# upgrade is documented as breaking in CHANGELOG.md. One address per line; a
+# `#` starts a comment. Matched like a `moved` from-address (see
+# tests/scripts/lib/resource-addresses.sh). Entries can be deleted after the
+# release that ships the removal.

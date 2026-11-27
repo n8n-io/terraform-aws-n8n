@@ -67,7 +67,13 @@ before you apply. The changes that need a decision or an action:
   pruning on or off through the chart's `executions.pruning.enabled`. On
   chart 2.0 this is the only way to turn pruning off, because the chart
   computes `EXECUTIONS_DATA_PRUNE` itself and rejects it in `n8n_extra_env`.
-
+- `tests/scripts/check-resource-addresses.sh`, CI-gated as a new
+  `resource-addresses` job: plans every example under mocked providers at the
+  latest release tag and on the branch, and fails on any resource address that
+  disappears without a `moved` block in `refactoring.tf` (a rename the upgrade
+  would turn into a destroy and recreate, which for the database is data loss).
+  Intended removals go in `tests/resource-addresses-allowed.txt`. The two
+  customer-managed cluster examples cannot plan under mocks and are skipped.
 - `tests/scripts/check-webhook-routes.sh`, CI-gated as a new `webhook-routes`
   job (`task webhook-routes`): fails the build when
   `local.n8n_webhook_path_prefixes` and the routes n8n registers disagree.
