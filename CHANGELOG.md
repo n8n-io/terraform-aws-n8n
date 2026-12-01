@@ -32,6 +32,11 @@ this project adheres to the stability contract in
 
 ### Fixed
 
+- **The README architecture diagram was broken on the Terraform Registry.** The
+  image used a relative path, which the Registry resolves against its own
+  module page and serves as a 404. It now uses an absolute
+  `raw.githubusercontent.com` URL.
+
 - **Slack and Telegram human-in-the-loop callbacks returned 404.** n8n serves
   them at `/webhook-waiting-slack` and `/webhook-waiting-telegram`. These are
   separate paths, which the `/webhook-waiting` prefix does not match, so the
