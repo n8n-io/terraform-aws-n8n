@@ -618,17 +618,25 @@ run "infrastructure_only_rejects_an_n8n_2_runner_tag_on_a_custom_image" {
   expect_failures = [output.n8n_helm_values]
 }
 
+# A 3.x pin other than the chart's own appVersion, so the assertion shows the
+# pin reaching the values rather than the chart default. The external
+# database and Redis make the values known at plan.
 run "infrastructure_only_accepts_an_n8n_3_image" {
   command = plan
 
   variables {
     create_kubernetes_resources = false
-    n8n_image_tag               = "3.4.1"
+    create_database             = false
+    db_host                     = "db.internal.example.com"
+    db_password_secret_ref      = { name = "caller-db-secret" }
+    create_elasticache          = false
+    redis_host                  = "redis.internal.example.com"
+    n8n_image_tag               = "3.5.2"
   }
 
   assert {
-    condition     = length(helm_release.n8n) == 0
-    error_message = "An n8n 3.x image must plan in infrastructure-only mode"
+    condition     = yamldecode(nonsensitive(output.n8n_helm_values)).image.tag == "3.5.2"
+    error_message = "An n8n 3.x pin must plan in infrastructure-only mode and reach image.tag in the values"
   }
 }
 

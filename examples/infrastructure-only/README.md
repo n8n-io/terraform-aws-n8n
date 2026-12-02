@@ -79,7 +79,9 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
 3. Create the namespace and the Secrets. The commands keep every secret
    out of process arguments, where other users of the machine can read
    them: each value goes into a file in a private directory, and `kubectl`
-   reads it from there.
+   reads it from there. `kubectl --from-file` stores the file's bytes
+   exactly, so no file may end in a newline: `tr -d '\n'` strips the one
+   `openssl` adds, and `terraform output -raw` adds none.
 
    ```bash
    NS=$(terraform output -raw namespace)
@@ -88,15 +90,23 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
    umask 077
    SECRETS_DIR=$(mktemp -d)
 
-   # Put your n8n license key into the file yourself, for example from your
-   # password manager, without passing it on a command line:
-   #   $SECRETS_DIR/license-key
-   openssl rand -hex 32 > "$SECRETS_DIR/encryption-key"
-   openssl rand -hex 32 > "$SECRETS_DIR/runner-token"
+   openssl rand -hex 32 | tr -d '\n' > "$SECRETS_DIR/encryption-key"
+   openssl rand -hex 32 | tr -d '\n' > "$SECRETS_DIR/runner-token"
    terraform output -raw db_password > "$SECRETS_DIR/db-password"
    # Skip with redis_transit_encryption_enabled = false: Redis then has no AUTH.
    terraform output -raw redis_auth_token > "$SECRETS_DIR/redis-auth-token"
+   ```
 
+   Put your n8n license key into `$SECRETS_DIR/license-key` yourself, for
+   example from your password manager, with no trailing newline and without
+   passing it on a command line.
+
+   **Back up `$SECRETS_DIR/encryption-key` now**, before you create any
+   Secret, to your password manager or secret store. It is the key n8n
+   encrypts every stored credential with, and losing it makes them all
+   unreadable. Then create the Secrets:
+
+   ```bash
    kubectl -n "$NS" create secret generic n8n-enterprise-secrets \
      --from-file=N8N_ENCRYPTION_KEY="$SECRETS_DIR/encryption-key" \
      --from-file=N8N_LICENSE_ACTIVATION_KEY="$SECRETS_DIR/license-key"
@@ -112,9 +122,10 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
      --from-file=password="$SECRETS_DIR/redis-auth-token"
    ```
 
-   Back up the encryption key now, from `$SECRETS_DIR/encryption-key`, to
-   your password manager or secret store. Losing it makes every credential
-   stored in n8n unreadable. Then delete the directory with
+   If a command fails partway, rerun only the commands that failed, with the
+   same `$SECRETS_DIR`. Do not generate the files again: a new encryption
+   key would no longer match the one in `n8n-enterprise-secrets` or your
+   backup. When every Secret exists, delete the directory with
    `rm -rf "$SECRETS_DIR"`. A secret store with the External Secrets
    Operator is an alternative to files. See
    [Secrets the operator creates](../../docs/infrastructure-only.md#secrets-the-operator-creates).
@@ -135,9 +146,11 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
    one. The command assumes an OCI repository, which is the default. For an
    `https://` repository, use `--repo "$CHART_REPOSITORY" n8n` instead.
    The values go to Helm on standard input, so no copy is left on disk. If
-   your tooling needs a file, for example for Argo CD or Flux, write it with
-   `umask 077` and check it before you commit it to Git: the values can hold
-   sensitive settings.
+   your tooling needs a file, for example for Argo CD or Flux, write it to a
+   new file that only you can read, as in
+   [The n8n release](../../docs/infrastructure-only.md#the-n8n-release), and
+   check it before you commit it to Git: the values can hold sensitive
+   settings.
 
 5. Create the webhook autoscaler, the two PodDisruptionBudgets and the
    Ingress, then the DNS record that points `n8n_domain` at the load
@@ -244,7 +257,7 @@ See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the
 | <a name="output_kubectl_config_command"></a> [kubectl\_config\_command](#output\_kubectl\_config\_command) | Command to configure kubectl for this cluster. |
 | <a name="output_n8n_chart_repository"></a> [n8n\_chart\_repository](#output\_n8n\_chart\_repository) | Repository to install the n8n chart from. The values in n8n\_helm\_values are written for this chart. |
 | <a name="output_n8n_chart_version"></a> [n8n\_chart\_version](#output\_n8n\_chart\_version) | Version of the n8n chart to install. The values in n8n\_helm\_values are written for this version. |
-| <a name="output_n8n_helm_values"></a> [n8n\_helm\_values](#output\_n8n\_helm\_values) | Values for the n8n Helm chart. Write to a file with terraform output -raw n8n\_helm\_values > values.yaml and install the chart with it as release n8n. |
+| <a name="output_n8n_helm_values"></a> [n8n\_helm\_values](#output\_n8n\_helm\_values) | Values for the n8n Helm chart, to install as release n8n. Pipe them to helm with terraform output -raw n8n\_helm\_values \| helm upgrade --install ... --values -, or write them to a new file only you can read, as the README shows. |
 | <a name="output_n8n_service_name"></a> [n8n\_service\_name](#output\_n8n\_service\_name) | Service fronting the n8n main pods (editor UI and REST API). Route everything except n8n\_webhook\_path\_prefixes here. |
 | <a name="output_n8n_service_port"></a> [n8n\_service\_port](#output\_n8n\_service\_port) | Port both n8n Services listen on. |
 | <a name="output_n8n_url"></a> [n8n\_url](#output\_n8n\_url) | URL n8n answers on once the Ingress and DNS record you create are in place. |

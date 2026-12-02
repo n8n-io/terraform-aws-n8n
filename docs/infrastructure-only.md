@@ -163,6 +163,12 @@ n8n. The Helm values hold only the names.
 | `n8n-enterprise-redis-secret` | `password` | The `redis_auth_token` output | Redis AUTH is active and `redis_auth_token_secret_ref` is not set |
 | `n8n-ca-bundle-secret` | `ca.crt` | The PEM you passed as `n8n_extra_ca_pem` | `n8n_extra_ca_pem` is set |
 
+Store each value with no trailing newline. `openssl rand -hex 32` prints one,
+and `kubectl create secret --from-file` keeps it, so strip it first, for
+example with `openssl rand -hex 32 | tr -d '\n'`. Back up the encryption key
+before you create the Secret, and generate it only once: a key generated
+again on a retry no longer matches the one already stored.
+
 To use Secret names of your own, set the matching `*_secret_ref` input. The
 values then carry your name and key.
 
@@ -205,11 +211,14 @@ output "n8n_chart_version" {
 After `terraform apply`:
 
 ```bash
-(umask 077; terraform output -raw n8n_helm_values > values.yaml)
+VALUES_FILE=$(mktemp)
+terraform output -raw n8n_helm_values > "$VALUES_FILE"
 ```
 
-The subshell with `umask 077` makes the file readable only by you. To leave
-no file at all, pipe the output to `helm` with `--values -` instead, as the
+`mktemp` creates a new file that only you can read. Redirecting into an
+existing `values.yaml` would keep that file's permissions, even under
+`umask 077`. To leave no file at all, pipe the output to `helm` with
+`--values -` instead, as the
 [example](../examples/infrastructure-only/README.md#after-apply) does.
 
 Install the chart from the `n8n_chart_repository` output at the
