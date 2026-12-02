@@ -101,6 +101,31 @@ printf 'aws_s3_bucket.renamed\n' >"$T/new4"
 cat "$T/new" >>"$T/new4"
 expect "no cross-module cover" "aws_s3_bucket.n8n" "$(uncovered_removals "$T/old4" "$T/new4" "$T/pairs")"
 
+# A whole-module move covers each address only if its counterpart exists: a
+# resource deleted from the moved module is still reported, even though other
+# addresses under the new module path exist.
+printf 'module.n8n.module.old.aws_a.b["k"]\nmodule.n8n.module.old.aws_gone.x\n' | sort >"$T/old5"
+printf 'module.n8n.module.old\tmodule.n8n.module.new\n' >"$T/pairs5"
+expect "module move maps exactly" "module.n8n.module.old.aws_gone.x" "$(uncovered_removals "$T/old5" "$T/new" "$T/pairs5")"
+
+# Moves chain, as Terraform applies them: a -> a[0] -> module.c.a[0].
+printf 'module.n8n.helm_release.lbc\n' >"$T/old6"
+printf 'module.n8n.module.controllers.helm_release.lbc[0]\n' >"$T/new6"
+printf 'module.n8n.helm_release.lbc\tmodule.n8n.helm_release.lbc[0]\nmodule.n8n.helm_release.lbc[0]\tmodule.n8n.module.controllers.helm_release.lbc[0]\n' >"$T/pairs6"
+expect "chained moves" "" "$(uncovered_removals "$T/old6" "$T/new6" "$T/pairs6")"
+head -1 "$T/pairs6" >"$T/pairs6b"
+expect "broken chain" "module.n8n.helm_release.lbc" "$(uncovered_removals "$T/old6" "$T/new6" "$T/pairs6b")"
+
+# from = r, to = r[0] moves only the no-key instance; r["k"] is not moved.
+printf 'module.n8n.aws_s3_bucket.n8n["k"]\n' >"$T/old7"
+expect "instance target, keyed source" 'module.n8n.aws_s3_bucket.n8n["k"]' "$(uncovered_removals "$T/old7" "$T/new" "$T/pairs")"
+
+# A resource-to-resource rename carries every instance key along.
+printf 'module.n8n.aws_a.old["k"]\n' >"$T/old8"
+printf 'module.n8n.aws_a.new["k"]\n' >"$T/new8"
+printf 'module.n8n.aws_a.old\tmodule.n8n.aws_a.new\n' >"$T/pairs8"
+expect "rename keeps keys" "" "$(uncovered_removals "$T/old8" "$T/new8" "$T/pairs8")"
+
 # An allowlisted address (empty target) is covered.
 printf 'module.n8n.aws_s3_bucket.n8n\t\n' >"$T/pairs3"
 expect "allowlisted" "" "$(uncovered_removals "$T/old3" "$T/new" "$T/pairs3")"

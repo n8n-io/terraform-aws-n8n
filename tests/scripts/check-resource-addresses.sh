@@ -11,8 +11,10 @@
 # ref (default: the latest release tag) and at the working tree, lists the
 # managed-resource addresses each plan creates, and fails on any address the
 # base plan has and the new one lacks, unless a `moved` block in the working
-# tree accounts for it. A block accounts for an address when its `from` names
-# it and its `to` is an address the new plan creates. Blocks are read from the
+# tree accounts for it. Each address is mapped through the blocks exactly as
+# Terraform would (instance keys and paths under a moved module carried along,
+# chains followed hop by hop), and it is accounted for only if it lands on an
+# address the new plan creates. Blocks are read from the
 # example and every local module it calls, and scoped to the module that
 # declares them, so refactoring.tf's blocks apply under `module.n8n.` and
 # modules/controllers' under `module.n8n.module.controllers.`.

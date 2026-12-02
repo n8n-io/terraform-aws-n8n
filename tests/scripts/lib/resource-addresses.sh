@@ -74,42 +74,63 @@ scoped_pairs() {
   done
 }
 
-# addr_matches <address> <pattern>
-# True when <pattern> names <address>: the address itself, an instance of it
-# (A = P[key]), or anything under it (A = P.x, which is how a whole-module move
-# reads). Both are full addresses (see scoped_pairs), so there is no suffix
-# matching across module boundaries.
-addr_matches() {
-  case "$1" in
-    "$2" | "$2["* | "$2."*) return 0 ;;
-  esac
-  return 1
+# map_address <address> <from> <to>
+# stdout: where a `moved { from = <from>, to = <to> }` block puts <address>, or
+# nothing (exit 1) when the block does not name it. The block names the address
+# itself (A = from, giving to), an instance of it (A = from[key], giving
+# to[key]) or anything under a moved module (A = from.x, giving to.x). Both are
+# full addresses (see scoped_pairs), so there is no suffix matching across
+# module boundaries. When <to> is an instance (it ends in `]`), Terraform reads
+# <from> as one instance too, so from[key] is not moved: that is the
+# `aws_x.y` to `aws_x.y[0]` shape a new count gate uses.
+map_address() {
+  local addr="$1" from="$2" to="$3"
+  if [[ "$addr" == "$from" ]]; then
+    printf '%s\n' "$to"
+  elif [[ "$addr" == "${from}["* && "$to" != *"]" ]]; then
+    printf '%s%s\n' "$to" "${addr#"$from"}"
+  elif [[ "$addr" == "$from."* ]]; then
+    printf '%s%s\n' "$to" "${addr#"$from"}"
+  else
+    return 1
+  fi
 }
 
 # uncovered_removals <old-addresses-file> <new-addresses-file> <pairs-file>
 # stdout: addresses present in the old plan, absent from the new plan, and not
 # accounted for. <pairs-file> holds full-address "from<TAB>to" lines
 # (scoped_pairs output, plus allowlisted removals as "address<TAB>" with an
-# empty `to`). An address is accounted for when a pair's `from` names it AND
-# the pair's `to` names an address the new plan actually creates: a `moved`
-# block whose target is not in the new plan (a rename that drifted from its
-# block, a toggle that is off) moves nothing, so the resource is still
-# destroyed.
+# empty `to`). An address is accounted for when it is allowlisted (an empty-`to`
+# pair whose `from` is the address or an ancestor of it), or when following the
+# `moved` blocks from it, hop by hop as Terraform chains them, lands on an
+# address the new plan creates. A block whose target is not in the new plan (a
+# rename that drifted from its block, a toggle that is off) moves nothing, so
+# the resource is still destroyed. So does a whole-module move that leaves one
+# of the module's resources behind: each address is mapped exactly, not
+# excused because something else exists under the new module path.
 uncovered_removals() {
-  local old="$1" new="$2" pairs="$3" addr from to n covered
+  local old="$1" new="$2" pairs="$3" addr cur next from to hops covered
   while IFS= read -r addr; do
     [[ -n "$addr" ]] || continue
     grep -Fxq -- "$addr" "$new" && continue
     covered=0
+    # Allowlisted: the address, an instance of it, or anything beneath it.
     while IFS=$'\t' read -r from to; do
-      [[ -n "$from" ]] || continue
-      addr_matches "$addr" "$from" || continue
-      if [[ -z "$to" ]]; then covered=1; break; fi
-      while IFS= read -r n; do
-        if addr_matches "$n" "$to"; then covered=1; break; fi
-      done <"$new"
-      ((covered)) && break
+      [[ -n "$from" && -z "$to" ]] || continue
+      case "$addr" in "$from" | "${from}["* | "$from."*) covered=1; break ;; esac
     done <"$pairs"
+    cur="$addr" hops=0
+    while ((!covered && hops < 16)); do
+      next=""
+      while IFS=$'\t' read -r from to; do
+        [[ -n "$from" && -n "$to" ]] || continue
+        next="$(map_address "$cur" "$from" "$to")" && break
+        next=""
+      done <"$pairs"
+      [[ -n "$next" ]] || break
+      if grep -Fxq -- "$next" "$new"; then covered=1; break; fi
+      cur="$next" hops=$((hops + 1))
+    done
     ((covered)) || echo "$addr"
   done <"$old"
 }
