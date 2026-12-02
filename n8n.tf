@@ -264,6 +264,9 @@ locals {
     ? try(regex(local.n8n_version_regex, var.n8n_task_runner_image_tag), null)
     : null
   )
+  # Shared by the precondition on helm_release.n8n and, in infrastructure-only
+  # mode, the one on the n8n_helm_values output, so the two cannot drift.
+  n8n_image_needs_n8n_3_error = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image whose tag carries no version), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. Upgrading from n8n 2.x is one-way; see docs/upgrading-n8n.md."
   n8n_image_known_current = (
     var.n8n_image_tag == null &&
     var.n8n_chart_repository == "oci://ghcr.io/n8n-io/n8n-helm-chart"
@@ -1464,7 +1467,7 @@ resource "helm_release" "n8n" {
     # judged.
     precondition {
       condition     = local.n8n_image_version_core == null ? true : tonumber(local.n8n_image_version_core[0]) >= 3
-      error_message = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image whose tag carries no version), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. Upgrading from n8n 2.x is one-way; see docs/upgrading-n8n.md."
+      error_message = local.n8n_image_needs_n8n_3_error
     }
   }
 

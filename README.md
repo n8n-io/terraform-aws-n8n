@@ -56,8 +56,8 @@ Set exactly one of:
 
 ### Secrets
 
-- `n8n_license_key`: pass as a Terraform variable (e.g. from a secrets manager or `TF_VAR_n8n_license_key`), never hardcoded in `.tfvars` committed to version control.
-- The module generates `n8n_encryption_key` and (when `create_database = true`) the RDS `db_password`, and returns both as sensitive outputs. With `db_password_write_only = true` the module generates no RDS password and the `db_password` output is `null`: back up the password from the source that feeds `db_password_wo` instead. **Back these up immediately after the first apply**: there is no re-issue path, and losing the encryption key makes existing credentials/workflow secrets unrecoverable. See [Out of scope](#out-of-scope) and [`docs/build-time-decisions.md`](docs/build-time-decisions.md) for other settings that are fixed once the first `terraform apply` runs.
+- `n8n_license_key`: pass as a Terraform variable (e.g. from a secrets manager or `TF_VAR_n8n_license_key`), never hardcoded in `.tfvars` committed to version control. With `create_kubernetes_resources = false` the module rejects it: the cluster operator creates the license Secret (see [Infrastructure-only mode](#infrastructure-only-mode)).
+- The module generates `n8n_encryption_key` (not with `create_kubernetes_resources = false`, where the operator creates and backs up the key) and (when `create_database = true`) the RDS `db_password`, and returns both as sensitive outputs. With `db_password_write_only = true` the module generates no RDS password and the `db_password` output is `null`: back up the password from the source that feeds `db_password_wo` instead. **Back these up immediately after the first apply**: there is no re-issue path, and losing the encryption key makes existing credentials/workflow secrets unrecoverable. See [Out of scope](#out-of-scope) and [`docs/build-time-decisions.md`](docs/build-time-decisions.md) for other settings that are fixed once the first `terraform apply` runs.
 
 ### Compute
 
@@ -577,7 +577,7 @@ output "n8n_chart_version" {
 ```
 
 ```bash
-terraform output -raw n8n_helm_values > values.yaml
+(umask 077; terraform output -raw n8n_helm_values > values.yaml)
 ```
 
 Know these points before you choose it:
@@ -2545,7 +2545,10 @@ n8n_license_cert_secret_ref = { name = "n8n-license-cert", key = "cert" }
 ```
 
 `n8n_license_key`, `n8n_license_key_secret_ref`, and
-`n8n_license_cert_secret_ref` are mutually exclusive: set exactly one. The
+`n8n_license_cert_secret_ref` are mutually exclusive: set exactly one. With
+`create_kubernetes_resources = false`, `n8n_license_key` is rejected and at
+most one of the two references may be set (see
+[Infrastructure-only mode](#infrastructure-only-mode)). The
 certificate renders through the chart's `env.shared` map as a
 `secretKeyRef` on every n8n pod (main, worker and webhook processor), not
 through the chart's `license.existingSecret`
@@ -3208,7 +3211,7 @@ doing at this node count, but neither removes the fivefold waste at source.
 | <a name="output_n8n_chart_repository"></a> [n8n\_chart\_repository](#output\_n8n\_chart\_repository) | Repository of the n8n Helm chart: the n8n\_chart\_repository input, which the module's own n8n release installs from. In infrastructure-only mode (create\_kubernetes\_resources = false), the repository the cluster operator installs the chart from, together with n8n\_chart\_version and n8n\_helm\_values. |
 | <a name="output_n8n_chart_version"></a> [n8n\_chart\_version](#output\_n8n\_chart\_version) | Version of the n8n Helm chart: the n8n\_chart\_version input, which the module's own n8n release installs. In infrastructure-only mode (create\_kubernetes\_resources = false), the version the cluster operator installs: n8n\_helm\_values is written for it, and the module's worker pool checks only cover it. |
 | <a name="output_n8n_encryption_key"></a> [n8n\_encryption\_key](#output\_n8n\_encryption\_key) | n8n encryption key, back this up in a password manager. Losing it makes all stored credentials unreadable. Also the value to pass as var.n8n\_encryption\_key when restoring this database (e.g. an RDS snapshot) into a new stack, so the new deployment can still decrypt it. Null when n8n\_encryption\_key\_secret\_ref is set: the key then lives in a Secret the module never reads, so backing it up is the owner of that Secret's job. Also null when create\_kubernetes\_resources = false: the module generates no key in that mode, and the cluster operator creates and backs up their own. |
-| <a name="output_n8n_helm_values"></a> [n8n\_helm\_values](#output\_n8n\_helm\_values) | Values for the n8n Helm chart, as one YAML string: exactly what the module passes to its own n8n release. Meant for infrastructure-only mode (create\_kubernetes\_resources = false), where a cluster operator installs the chart: write it to a file with terraform output -raw n8n\_helm\_values > values.yaml after terraform apply, then install the chart from the n8n\_chart\_repository output at the n8n\_chart\_version output, as release n8n in the namespace output. The release name and namespace are fixed, because the S3 Pod Identity association and the object names in docs/infrastructure-only.md depend on them. In that mode the values name Kubernetes Secrets the operator must create first; they hold no credential themselves. Marked sensitive because n8n\_otel\_exporter\_otlp\_headers and n8n\_log\_streaming\_destinations render into it, and a literal credential placed in n8n\_extra\_env would too, so do not commit the file to Git without checking it. The content follows the chart's values schema and changes with n8n\_chart\_version; it is not part of this module's compatibility promise beyond being valid for that chart version. Unknown until apply when it embeds an endpoint the same apply creates. |
+| <a name="output_n8n_helm_values"></a> [n8n\_helm\_values](#output\_n8n\_helm\_values) | Values for the n8n Helm chart, as one YAML string: exactly what the module passes to its own n8n release. Meant for infrastructure-only mode (create\_kubernetes\_resources = false), where a cluster operator installs the chart: after terraform apply, pipe it to helm with terraform output -raw n8n\_helm\_values \| helm upgrade --install ... --values -, or write it to a file readable only by you (umask 077), then install the chart from the n8n\_chart\_repository output at the n8n\_chart\_version output, as release n8n in the namespace output. The release name and namespace are fixed, because the S3 Pod Identity association and the object names in docs/infrastructure-only.md depend on them. In that mode the values name the Kubernetes Secrets the operator must create first, rather than carrying those Secrets' contents. They can still carry credentials: the value is marked sensitive because n8n\_otel\_exporter\_otlp\_headers and n8n\_log\_streaming\_destinations render into it, and a literal credential placed in n8n\_extra\_env would too, so do not commit the file to Git without checking it. The content follows the chart's values schema and changes with n8n\_chart\_version; it is not part of this module's compatibility promise beyond being valid for that chart version. Unknown until apply when it embeds an endpoint the same apply creates. |
 | <a name="output_n8n_service_name"></a> [n8n\_service\_name](#output\_n8n\_service\_name) | Name of the Kubernetes Service fronting the n8n main pods (the editor UI and REST API), on port 5678. Point a customer-managed Ingress at this when create\_ingress = false. |
 | <a name="output_n8n_service_port"></a> [n8n\_service\_port](#output\_n8n\_service\_port) | Port both n8n Services listen on. Use with n8n\_service\_name / n8n\_webhook\_service\_name when building your own Ingress. |
 | <a name="output_n8n_url"></a> [n8n\_url](#output\_n8n\_url) | URL to access n8n once DNS propagates |

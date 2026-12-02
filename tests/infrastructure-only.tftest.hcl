@@ -2,13 +2,13 @@
 # infrastructure-only mode: Terraform provisions AWS and makes no call to the
 # Kubernetes API, and a cluster operator installs the controllers and n8n.
 #
-# A separate file from defaults.tftest.hcl because it needs a different mocked
-# shape (see AGENTS.md): the override_resource block below makes the one
-# computed AWS attribute the Helm values embed known at plan, so runs here can
-# decode output.n8n_helm_values. Runs that read the values also point the
-# module at an external database and Redis, whose endpoints are plain inputs.
-# Widening the shared mock in defaults.tftest.hcl instead would change what
-# every run there sees.
+# A separate file from defaults.tftest.hcl so this mode's runs sit together
+# under file-level variables that carry no n8n_license_key, a literal the
+# mode rejects. Runs that decode output.n8n_helm_values point the module at
+# an external database and Redis, whose endpoints are plain inputs, so every
+# value in it is known at plan. No computed AWS attribute reaches the values
+# since chart 2.0.0 removed serviceAccount.awsRoleArn, so no override is
+# needed for that either.
 #
 # What these runs cannot prove, because every provider is mocked:
 #   - that a caller can leave the kubernetes and helm providers unconfigured,
@@ -77,18 +77,6 @@ mock_provider "aws" {
     }
   }
 
-  # The chart requires serviceAccount.awsRoleArn, so the S3 role ARN is part
-  # of the Helm values. Under mocks it is unknown at plan, which would make
-  # the whole encoded string unknown. override_during = plan is required: the
-  # default applies the override at apply only (see AGENTS.md).
-  override_resource {
-    target          = aws_iam_role.s3
-    override_during = plan
-    values = {
-      arn  = "arn:aws:iam::123456789012:role/n8n-cluster-n8n-s3"
-      name = "n8n-cluster-n8n-s3"
-    }
-  }
 }
 
 mock_provider "kubernetes" {}
@@ -278,8 +266,8 @@ run "infrastructure_only_skips_secrets_its_inputs_would_otherwise_create" {
     redis_host                  = "redis.internal.example.com"
     redis_auth_token            = "not-a-real-token-0123456789"
     n8n_image_repository        = "registry.example.com/n8n"
-    n8n_image_tag               = "2.44.5"
-    n8n_task_runner_image_tag   = "2.44.5"
+    n8n_image_tag               = "3.4.1"
+    n8n_task_runner_image_tag   = "3.4.1"
     n8n_image_pull_secrets      = ["regcred"]
     n8n_extra_ca_pem            = "-----BEGIN CERTIFICATE-----\nMIIBinfrastructureonly\n-----END CERTIFICATE-----\n"
   }
@@ -475,13 +463,15 @@ run "infrastructure_only_values_name_the_secrets_the_operator_creates" {
   }
 
   # The chart must agree with the S3 Pod Identity binding, or n8n gets no
-  # S3 credentials.
+  # S3 credentials. Pod Identity needs no role ARN on the ServiceAccount, and
+  # chart 2.0.0 fails the render on serviceAccount.awsRoleArn, so the values
+  # must not carry one.
   assert {
     condition = (
       yamldecode(nonsensitive(output.n8n_helm_values)).serviceAccount.name == "n8n-enterprise" &&
-      yamldecode(nonsensitive(output.n8n_helm_values)).serviceAccount.awsRoleArn == "arn:aws:iam::123456789012:role/n8n-cluster-n8n-s3"
+      !contains(keys(yamldecode(nonsensitive(output.n8n_helm_values)).serviceAccount), "awsRoleArn")
     )
-    error_message = "The values must carry the ServiceAccount name the S3 association binds and the S3 role ARN the chart requires"
+    error_message = "The values must carry the ServiceAccount name the S3 association binds, and no serviceAccount.awsRoleArn"
   }
 }
 
@@ -598,6 +588,48 @@ run "infrastructure_only_rejects_worker_pools_on_a_numbered_chart" {
   }
 
   expect_failures = [output.n8n_helm_values]
+}
+
+# The same handover for the image rule: helm_release.n8n rejects an n8n 2.x
+# image on the default path, and the output does it here.
+run "infrastructure_only_rejects_an_n8n_2_image" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = false
+    n8n_image_tag               = "2.44.5"
+  }
+
+  expect_failures = [output.n8n_helm_values]
+}
+
+# A custom image whose own tag carries no version is judged by the runner tag,
+# exactly as on the default path.
+run "infrastructure_only_rejects_an_n8n_2_runner_tag_on_a_custom_image" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = false
+    n8n_image_repository        = "registry.example.com/n8n"
+    n8n_image_tag               = "mypackages"
+    n8n_task_runner_image_tag   = "2.44.5"
+  }
+
+  expect_failures = [output.n8n_helm_values]
+}
+
+run "infrastructure_only_accepts_an_n8n_3_image" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = false
+    n8n_image_tag               = "3.4.1"
+  }
+
+  assert {
+    condition     = length(helm_release.n8n) == 0
+    error_message = "An n8n 3.x image must plan in infrastructure-only mode"
+  }
 }
 
 # ── Infrastructure-only: relaxed rules and warnings ───────────────────────────

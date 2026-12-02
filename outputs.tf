@@ -161,19 +161,30 @@ output "namespace" {
 }
 
 output "n8n_helm_values" {
-  description = "Values for the n8n Helm chart, as one YAML string: exactly what the module passes to its own n8n release. Meant for infrastructure-only mode (create_kubernetes_resources = false), where a cluster operator installs the chart: write it to a file with terraform output -raw n8n_helm_values > values.yaml after terraform apply, then install the chart from the n8n_chart_repository output at the n8n_chart_version output, as release n8n in the namespace output. The release name and namespace are fixed, because the S3 Pod Identity association and the object names in docs/infrastructure-only.md depend on them. In that mode the values name Kubernetes Secrets the operator must create first; they hold no credential themselves. Marked sensitive because n8n_otel_exporter_otlp_headers and n8n_log_streaming_destinations render into it, and a literal credential placed in n8n_extra_env would too, so do not commit the file to Git without checking it. The content follows the chart's values schema and changes with n8n_chart_version; it is not part of this module's compatibility promise beyond being valid for that chart version. Unknown until apply when it embeds an endpoint the same apply creates."
+  description = "Values for the n8n Helm chart, as one YAML string: exactly what the module passes to its own n8n release. Meant for infrastructure-only mode (create_kubernetes_resources = false), where a cluster operator installs the chart: after terraform apply, pipe it to helm with terraform output -raw n8n_helm_values | helm upgrade --install ... --values -, or write it to a file readable only by you (umask 077), then install the chart from the n8n_chart_repository output at the n8n_chart_version output, as release n8n in the namespace output. The release name and namespace are fixed, because the S3 Pod Identity association and the object names in docs/infrastructure-only.md depend on them. In that mode the values name the Kubernetes Secrets the operator must create first, rather than carrying those Secrets' contents. They can still carry credentials: the value is marked sensitive because n8n_otel_exporter_otlp_headers and n8n_log_streaming_destinations render into it, and a literal credential placed in n8n_extra_env would too, so do not commit the file to Git without checking it. The content follows the chart's values schema and changes with n8n_chart_version; it is not part of this module's compatibility promise beyond being valid for that chart version. Unknown until apply when it embeds an endpoint the same apply creates."
   value       = local.n8n_helm_values
   sensitive   = true
 
-  # helm_release.n8n carries this rule on the default path. With
+  # helm_release.n8n carries both rules below on the default path. With
   # create_kubernetes_resources = false the release has no instance and its
-  # precondition never runs, so the output owns it there: a chart that
-  # predates queueMode.workerGroups would otherwise hand the operator values
-  # that switch worker pools on with no pool behind them. Applied in that mode
-  # only, so each path has one owner for the error. See worker-pools.tf.
+  # preconditions never run, so the output owns them there. Applied in that
+  # mode only, so each path has one owner for each error. Keep this list in
+  # step with the release's lifecycle block in n8n.tf.
+  #
+  # A chart that predates queueMode.workerGroups would otherwise hand the
+  # operator values that switch worker pools on with no pool behind them. See
+  # worker-pools.tf.
   precondition {
     condition     = var.create_kubernetes_resources ? true : (length(var.n8n_worker_pools) > 0 ? local.n8n_chart_renders_worker_pools : true)
     error_message = local.n8n_worker_pools_chart_error
+  }
+
+  # Chart 2.x needs n8n 3.x: an n8n 2.x image would otherwise reach the
+  # operator in values that never become ready. See the matching
+  # precondition on helm_release.n8n.
+  precondition {
+    condition     = var.create_kubernetes_resources ? true : (local.n8n_image_version_core == null ? true : tonumber(local.n8n_image_version_core[0]) >= 3)
+    error_message = local.n8n_image_needs_n8n_3_error
   }
 }
 

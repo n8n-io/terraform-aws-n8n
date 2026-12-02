@@ -59,6 +59,9 @@ this project adheres to the stability contract in
     own n8n release, for the operator to install with. The rendered values on
     the default path are unchanged. New outputs `n8n_chart_repository` and
     `n8n_chart_version` name the chart those values are written for.
+    The two plan-time rules the n8n release enforces on the default path, a
+    chart that cannot render worker pools and an n8n image below 3.x, move
+    to this output in infrastructure-only mode, so both still fail the plan.
   - In this mode the operator owns the application secrets. The module
     generates no encryption key and no task runner token, the
     `n8n_encryption_key` output is `null`, and `n8n_license_key` and
