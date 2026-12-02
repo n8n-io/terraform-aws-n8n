@@ -38,8 +38,9 @@ this project adheres to the stability contract in
   existing cluster `install_lbc` and `install_cluster_autoscaler` for the
   controller IAM). It skips the controller releases, the `gp3` StorageClass, the
   namespace, every Secret, the n8n release, the webhook autoscaler, both
-  PodDisruptionBudgets, the Ingress and the Route 53 alias records, and it
-  overrides the existing `install_*`, `create_namespace`, `create_ingress`
+  PodDisruptionBudgets, the Ingress and the Route 53 alias records, so the
+  caller creates the DNS records for the load balancer behind its own
+  Ingress. It also overrides the existing `install_*`, `create_namespace`, `create_ingress`
   and related toggles without a warning. No change for existing callers: the
   default plans exactly as before, and four `moved` blocks cover the
   resources that gained a `count` (`helm_release.n8n`,
@@ -53,7 +54,8 @@ this project adheres to the stability contract in
     you supplied (`create_namespace = false`) is not deleted, and neither are
     the objects you created in it, but Terraform still uninstalls the release
     and deletes the Secrets it created there. Back up the n8n encryption key
-    outside the cluster first.
+    from the current Secret to a store outside the cluster first, and put
+    that same key into the Secret the operator creates.
     There is no migration path.
   - New sensitive output `n8n_helm_values`: the YAML the module passes to its
     own n8n release, for the operator to install with. The rendered values on

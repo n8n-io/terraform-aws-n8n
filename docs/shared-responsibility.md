@@ -26,8 +26,10 @@ the load balancer: the module skips them in this mode. The module also
 generates no n8n encryption key and no task runner token there, so the
 statements below that it always generates them apply to the default path
 only. The EKS add-ons the module installs through the AWS API, such as the
-Pod Identity Agent on a cluster it creates and the EBS CSI driver, stay with
-the module. See [Infrastructure-only mode](./infrastructure-only.md).
+Pod Identity Agent on a cluster it creates and the EBS CSI driver while
+`create_ebs_csi = true`, stay with the module. On an existing cluster
+(`create_eks = false`) the module only checks that the Pod Identity Agent is
+installed, so providing it is the caller's job. See [Infrastructure-only mode](./infrastructure-only.md).
 
 | Area | What the module does | What the caller owns | Related input / doc |
 |---|---|---|---|

@@ -158,7 +158,9 @@ n8n. The Helm values hold only the names.
 | --- | --- | --- | --- |
 | `n8n-enterprise-secrets` | `N8N_ENCRYPTION_KEY` | A key you generate, 64 hexadecimal characters, for example with `openssl rand -hex 32` | `n8n_encryption_key_secret_ref` is not set |
 | `n8n-enterprise-secrets` | `N8N_LICENSE_ACTIVATION_KEY` | Your n8n license key | Neither license reference input is set |
-| `n8n-task-runner-token` | `N8N_RUNNERS_AUTH_TOKEN` | A random token you generate, for example with `openssl rand -hex 32` | Always |
+| The name in `n8n_license_key_secret_ref` | Its `key`, default `license-key` | Your n8n license key | `n8n_license_key_secret_ref` is set |
+| The name in `n8n_license_cert_secret_ref` | Its `key`, default `cert` | Your base64-encoded offline license certificate, read as `N8N_LICENSE_CERT` | `n8n_license_cert_secret_ref` is set |
+| `n8n-task-runner-token` | `N8N_RUNNERS_AUTH_TOKEN` | A random token you generate, for example with `openssl rand -hex 32` | `n8n_task_runners_enabled = true`, the default |
 | `n8n-enterprise-db-secret` | `password` | The `db_password` output | `db_password_secret_ref` is not set |
 | `n8n-enterprise-redis-secret` | `password` | The `redis_auth_token` output | Redis AUTH is active and `redis_auth_token_secret_ref` is not set |
 | `n8n-ca-bundle-secret` | `ca.crt` | The PEM you passed as `n8n_extra_ca_pem` | `n8n_extra_ca_pem` is set |

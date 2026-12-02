@@ -1,8 +1,9 @@
 # Infrastructure-only example
 
-Provisions the AWS infrastructure for n8n and stops there. Terraform creates
-nothing inside the cluster, and a cluster operator installs the controllers
-and n8n with tooling of their own, such as Helm, Argo CD or Flux.
+Provisions the AWS infrastructure for n8n and stops there. Terraform makes
+no call to the Kubernetes API. It still installs the EKS add-ons through the
+AWS API, and a cluster operator installs the controllers and n8n with tooling
+of their own, such as Helm, Argo CD or Flux.
 
 This is [`examples/small`](../small/) with two deliberate differences:
 `create_kubernetes_resources = false`, and Redis TLS with an AUTH token on by
@@ -13,7 +14,10 @@ Set `redis_transit_encryption_enabled = false` to match `examples/small`.
 **`terraform apply` alone does not give you a running n8n.** That is the
 point of this mode. Use it for a new deployment only: setting the toggle to
 `false` on a running deployment makes Terraform uninstall n8n and the
-controllers and delete the Secrets and namespace it created.
+controllers and delete the Secrets it created. If the module created the
+namespace (`create_namespace = true`, the default), Terraform deletes it too,
+and Kubernetes removes everything in it, including Secrets you created
+yourself. A namespace you supplied is not deleted.
 
 ## What it creates
 
@@ -22,7 +26,7 @@ controllers and delete the Secrets and namespace it created.
 - RDS PostgreSQL, S3 bucket
 - ElastiCache Redis as a one-node replication group with TLS, an AUTH token and encryption at rest. The certificate chains to Amazon Root CA 1, so n8n and KEDA need no CA bundle.
 - The ACM certificate, validated through Route 53
-- Every IAM role and Pod Identity association: for n8n's S3 access, the AWS Load Balancer Controller and the Cluster Autoscaler
+- Every IAM role and Pod Identity association: for n8n's S3 access, the EBS CSI driver, the AWS Load Balancer Controller and the Cluster Autoscaler
 
 ## What it leaves to the operator
 
@@ -93,8 +97,6 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
    openssl rand -hex 32 | tr -d '\n' > "$SECRETS_DIR/encryption-key"
    openssl rand -hex 32 | tr -d '\n' > "$SECRETS_DIR/runner-token"
    terraform output -raw db_password > "$SECRETS_DIR/db-password"
-   # Skip with redis_transit_encryption_enabled = false: Redis then has no AUTH.
-   terraform output -raw redis_auth_token > "$SECRETS_DIR/redis-auth-token"
    ```
 
    Put your n8n license key into `$SECRETS_DIR/license-key` yourself, for
@@ -116,8 +118,15 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
 
    kubectl -n "$NS" create secret generic n8n-enterprise-db-secret \
      --from-file=password="$SECRETS_DIR/db-password"
+   ```
 
-   # Skip with redis_transit_encryption_enabled = false.
+   With Redis AUTH on (`redis_transit_encryption_enabled = true`, the
+   default here), also create the Redis Secret. Skip this block with
+   `false`: Redis then has no AUTH, `redis_auth_token` is null, and the
+   Secret would hold an empty password that nothing reads.
+
+   ```bash
+   terraform output -raw redis_auth_token > "$SECRETS_DIR/redis-auth-token"
    kubectl -n "$NS" create secret generic n8n-enterprise-redis-secret \
      --from-file=password="$SECRETS_DIR/redis-auth-token"
    ```

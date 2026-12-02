@@ -553,7 +553,9 @@ operator's controllers and n8n use; on an existing cluster the controller
 bindings follow `install_lbc` and `install_cluster_autoscaler`. The module
 skips the controllers, the namespace, the Secrets, the n8n Helm release, the
 autoscaling and disruption objects around it, the Ingress, and the Route 53
-alias records that would point at that Ingress's load balancer.
+alias records that would point at that Ingress's load balancer. You create
+the DNS records for the load balancer behind the Ingress the operator
+creates.
 
 The `n8n_helm_values` output carries the chart values the module would have
 installed, so the inputs that configure n8n itself keep their meaning. The
@@ -585,9 +587,11 @@ Know these points before you choose it:
 
 - **New deployments only.** Setting the toggle to `false` on a running
   deployment makes Terraform uninstall n8n and the controllers and delete the
-  Secrets and the namespace it created, with everything in that namespace,
-  including Secrets you named through a `*_secret_ref` input. It does not
-  hand anything over. Back up the n8n encryption key outside the cluster
+  Secrets it created. If the module created the namespace
+  (`create_namespace = true`, the default), Terraform deletes it too, with
+  everything in it, including Secrets you named through a `*_secret_ref`
+  input. A namespace you supplied is not deleted, and neither are the objects
+  you created in it. It does not hand anything over. Back up the n8n encryption key outside the cluster
   first.
 - **The operator owns the application secrets.** The module generates no
   encryption key and no task runner token, and it rejects `n8n_license_key`
@@ -3201,7 +3205,7 @@ doing at this node count, but neither removes the fivefold waste at source.
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_alb_hostname"></a> [alb\_hostname](#output\_alb\_hostname) | ALB hostname of the module-managed Ingress. When route53\_zone\_id is set, the module already creates the alias record, so this output is informational. When certificate\_arn is used, create a CNAME: your domain → this value. Null when create\_ingress = false or create\_kubernetes\_resources = false, since the caller then owns the load balancers. |
+| <a name="output_alb_hostname"></a> [alb\_hostname](#output\_alb\_hostname) | ALB hostname of the module-managed Ingress. When route53\_zone\_id is set, the module already creates the alias record, so this output is informational. When certificate\_arn is used, create a CNAME: your domain → this value. Null when create\_ingress = false or create\_kubernetes\_resources = false, since the caller then owns the load balancers and creates their DNS records, Route 53 alias records included. |
 | <a name="output_aws_region"></a> [aws\_region](#output\_aws\_region) | AWS region |
 | <a name="output_certificate_arn"></a> [certificate\_arn](#output\_certificate\_arn) | ARN of the ACM certificate n8n is served with. When route53\_zone\_id is set this is the module-issued certificate, already validated, covering n8n\_domain plus every entry in n8n\_additional\_domains. When certificate\_arn is supplied instead, it is echoed back unchanged. A caller owning its own Ingress resources (create\_ingress = false) attaches this to their alb.ingress.kubernetes.io/certificate-arn annotation, which lets the module issue and validate a multi-name certificate on their behalf rather than the caller hand-rolling one. Sourced from aws\_acm\_certificate\_validation, so consuming it orders the caller's resources after validation completes. |
 | <a name="output_cluster_certificate_authority_data"></a> [cluster\_certificate\_authority\_data](#output\_cluster\_certificate\_authority\_data) | Base64-encoded EKS cluster CA certificate, resolved the same way as cluster\_name. Pass to kubernetes/helm providers as cluster\_ca\_certificate (after base64decode). |
@@ -3211,7 +3215,7 @@ doing at this node count, but neither removes the fivefold waste at source.
 | <a name="output_kubectl_config_command"></a> [kubectl\_config\_command](#output\_kubectl\_config\_command) | Command to configure kubectl for this cluster |
 | <a name="output_n8n_chart_repository"></a> [n8n\_chart\_repository](#output\_n8n\_chart\_repository) | Repository of the n8n Helm chart: the n8n\_chart\_repository input, which the module's own n8n release installs from. In infrastructure-only mode (create\_kubernetes\_resources = false), the repository the cluster operator installs the chart from, together with n8n\_chart\_version and n8n\_helm\_values. |
 | <a name="output_n8n_chart_version"></a> [n8n\_chart\_version](#output\_n8n\_chart\_version) | Version of the n8n Helm chart: the n8n\_chart\_version input, which the module's own n8n release installs. In infrastructure-only mode (create\_kubernetes\_resources = false), the version the cluster operator installs: n8n\_helm\_values is written for it, and the module's worker pool checks only cover it. |
-| <a name="output_n8n_encryption_key"></a> [n8n\_encryption\_key](#output\_n8n\_encryption\_key) | n8n encryption key, back this up in a password manager. Losing it makes all stored credentials unreadable. Also the value to pass as var.n8n\_encryption\_key when restoring this database (e.g. an RDS snapshot) into a new stack, so the new deployment can still decrypt it. Null when n8n\_encryption\_key\_secret\_ref is set: the key then lives in a Secret the module never reads, so backing it up is the owner of that Secret's job. Also null when create\_kubernetes\_resources = false: the module generates no key in that mode, and the cluster operator creates and backs up their own. |
+| <a name="output_n8n_encryption_key"></a> [n8n\_encryption\_key](#output\_n8n\_encryption\_key) | n8n encryption key, back this up in a password manager. Losing it makes all stored credentials unreadable. Also the value to pass as var.n8n\_encryption\_key when restoring this database (e.g. an RDS snapshot) into a new stack, so the new deployment can still decrypt it. Null when n8n\_encryption\_key\_secret\_ref is set: the key then lives in a Secret the module never reads, so backing it up is the owner of that Secret's job. Also null when create\_kubernetes\_resources = false: the module generates no key in that mode and rejects var.n8n\_encryption\_key, so the cluster operator puts the key into the Secret the n8n\_helm\_values output names (n8n-enterprise-secrets, or the one n8n\_encryption\_key\_secret\_ref names) and backs it up from there, including when restoring a database. |
 | <a name="output_n8n_helm_values"></a> [n8n\_helm\_values](#output\_n8n\_helm\_values) | Values for the n8n Helm chart, as one YAML string: exactly what the module passes to its own n8n release. Meant for infrastructure-only mode (create\_kubernetes\_resources = false), where a cluster operator installs the chart: after terraform apply, pipe it to helm with terraform output -raw n8n\_helm\_values \| helm upgrade --install ... --values -, or write it to a new file only you can read, such as one from mktemp, then install the chart from the n8n\_chart\_repository output at the n8n\_chart\_version output, as release n8n in the namespace output. The release name and namespace are fixed, because the S3 Pod Identity association and the object names in docs/infrastructure-only.md depend on them. In that mode the values name the Kubernetes Secrets the operator must create first, rather than carrying those Secrets' contents. They can still carry credentials: the value is marked sensitive because n8n\_otel\_exporter\_otlp\_headers and n8n\_log\_streaming\_destinations render into it, and a literal credential placed in n8n\_extra\_env would too, so do not commit the file to Git without checking it. The content follows the chart's values schema and changes with n8n\_chart\_version; it is not part of this module's compatibility promise beyond being valid for that chart version. Unknown until apply when it embeds an endpoint the same apply creates. |
 | <a name="output_n8n_service_name"></a> [n8n\_service\_name](#output\_n8n\_service\_name) | Name of the Kubernetes Service fronting the n8n main pods (the editor UI and REST API), on port 5678. Point a customer-managed Ingress at this when create\_ingress = false. |
 | <a name="output_n8n_service_port"></a> [n8n\_service\_port](#output\_n8n\_service\_port) | Port both n8n Services listen on. Use with n8n\_service\_name / n8n\_webhook\_service\_name when building your own Ingress. |

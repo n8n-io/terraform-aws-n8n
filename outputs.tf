@@ -6,7 +6,7 @@ output "certificate_arn" {
 }
 
 output "alb_hostname" {
-  description = "ALB hostname of the module-managed Ingress. When route53_zone_id is set, the module already creates the alias record, so this output is informational. When certificate_arn is used, create a CNAME: your domain → this value. Null when create_ingress = false or create_kubernetes_resources = false, since the caller then owns the load balancers."
+  description = "ALB hostname of the module-managed Ingress. When route53_zone_id is set, the module already creates the alias record, so this output is informational. When certificate_arn is used, create a CNAME: your domain → this value. Null when create_ingress = false or create_kubernetes_resources = false, since the caller then owns the load balancers and creates their DNS records, Route 53 alias records included."
   # local.ingress_managed sits outside the try() on purpose: indexing an
   # Ingress with no instance is an error the try() would catch, returning the
   # fallback text instead of null.
@@ -45,7 +45,7 @@ output "n8n_url" {
 # Both values are sensitive — retrieve them with terraform output -raw <name>
 
 output "n8n_encryption_key" {
-  description = "n8n encryption key, back this up in a password manager. Losing it makes all stored credentials unreadable. Also the value to pass as var.n8n_encryption_key when restoring this database (e.g. an RDS snapshot) into a new stack, so the new deployment can still decrypt it. Null when n8n_encryption_key_secret_ref is set: the key then lives in a Secret the module never reads, so backing it up is the owner of that Secret's job. Also null when create_kubernetes_resources = false: the module generates no key in that mode, and the cluster operator creates and backs up their own."
+  description = "n8n encryption key, back this up in a password manager. Losing it makes all stored credentials unreadable. Also the value to pass as var.n8n_encryption_key when restoring this database (e.g. an RDS snapshot) into a new stack, so the new deployment can still decrypt it. Null when n8n_encryption_key_secret_ref is set: the key then lives in a Secret the module never reads, so backing it up is the owner of that Secret's job. Also null when create_kubernetes_resources = false: the module generates no key in that mode and rejects var.n8n_encryption_key, so the cluster operator puts the key into the Secret the n8n_helm_values output names (n8n-enterprise-secrets, or the one n8n_encryption_key_secret_ref names) and backs it up from there, including when restoring a database."
   value       = local.n8n_encryption_key
   sensitive   = true
 }
