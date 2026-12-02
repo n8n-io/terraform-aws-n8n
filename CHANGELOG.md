@@ -307,8 +307,8 @@ this project adheres to the stability contract in
   the script runs, and uses the pod's own Redis settings, so the password
   never reaches your machine or the output. It still warns when no leader
   key is observed after about 10 seconds, and warns as unverified when the
-  key cannot be read. No change for callers: no input, output or resource
-  changes.
+  key cannot be read. No change for callers: no Terraform input, output or
+  resource changes. Only the smoke test's own leader-check messages change.
 - **The README architecture diagram was broken on the Terraform Registry.** The
   image used a relative path, which the Registry resolves against its own
   module page and serves as a 404. It now uses an absolute
