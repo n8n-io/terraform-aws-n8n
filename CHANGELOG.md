@@ -110,10 +110,12 @@ this project adheres to the stability contract in
     module then omits `queueMode.workerConcurrency` entirely and n8n's own
     built-in default (`10`) applies, rather than the module always sending
     `10` as before. Chart 2.0 fails to render if `queueMode.workerConcurrency`
-    is set together with `executions.concurrency.productionLimit` at
-    anything other than `-1`, because n8n honors `productionLimit` for
-    worker job concurrency regardless of `workerConcurrency`, so the chart
-    rejects the pair as a conflict. `n8n_execution_concurrency_limit`'s
+    is set together with `N8N_CONCURRENCY_PRODUCTION_LIMIT` on workers,
+    because n8n honors the production limit for worker job concurrency
+    regardless of `workerConcurrency`, so the chart rejects the pair as a
+    conflict. Chart `2.0.0` removed `executions.concurrency.productionLimit`,
+    so a non-`-1` `n8n_execution_concurrency_limit` now reaches workers as
+    `N8N_CONCURRENCY_PRODUCTION_LIMIT` in `env.worker`. `n8n_execution_concurrency_limit`'s
     default changes from `100` to `-1` (n8n's own "unlimited" sentinel) so
     the pair no longer conflicts by default; it remains an ordinary,
     overridable input beyond that;
@@ -161,17 +163,46 @@ this project adheres to the stability contract in
     is gone); the chart's own single-main gate makes that value moot there.
     Node drains and managed node updates can still evict the only main
     either way. See `docs/upgrading-n8n.md#single-main-maintenance`.
-  - **Default `n8n_chart_version` moves to `"2.0.0-rc.1"`** (was `"1.16.0"`),
-    a chart 2.0 release candidate published at the existing default
-    `n8n_chart_repository` (`oci://ghcr.io/n8n-io/n8n-helm-chart`; appVersion
-    `2.44.5`, n8n 2.x). `n8n_chart_version` now requires a chart `2.x`: a 1.x
-    chart silently ignores this module's `env.shared`/`env.worker` values and
-    the deployment would run with no n8n configuration at all. As a
-    release-candidate rather than a numbered release, `2.0.0-rc.1` is not
-    covered by the usual chart-pin verification tiers in
-    `docs/versioning.md`; a stable chart `2.x` is expected alongside n8n's
-    own stable `v3` line. See `docs/upgrading-n8n.md` for the full upgrade
-    notes.
+  - **Default `n8n_chart_version` moves to `"2.0.0"`** (was `"1.16.0"`),
+    published at the existing default `n8n_chart_repository`
+    (`oci://ghcr.io/n8n-io/n8n-helm-chart`; appVersion `3.4.1`).
+    **With `n8n_image_tag` unset, this also upgrades n8n from 2.x to 3.x.**
+    n8n 3.0 changes the database on its first start and n8n 2.x cannot run
+    against it, so the upgrade is one-way: run n8n's Migration Report and
+    back up the database first. n8n 3.0 also lowers several defaults the
+    module leaves to n8n (Compression node limits, unverified community
+    packages, Content-Security-Policy enforcement, Chat Hub), turns on
+    encryption key rotation, and stops reading several environment
+    variables. `n8n_chart_version` now requires a chart `2.x`: a 1.x chart
+    silently ignores this module's `env.shared`/`env.worker` values and the
+    deployment would run with no n8n configuration at all. See
+    `docs/upgrading-n8n.md#moving-from-chart-1160-to-200` for the full
+    upgrade notes and the rollback procedure. **`terraform plan` now fails
+    when `n8n_image_tag` pins an n8n version below 3.0** (or, for a custom
+    image, when `n8n_task_runner_image_tag` does): chart `2.0.0` sets up task
+    runners for n8n 3.x, and an n8n 2.x main stops with a missing-token
+    error. Callers pinning an n8n 2.x tag must move to an n8n 3.x tag or
+    leave it unset. The chart
+    `2.0.0` release candidates (`2.0.0-rc.N`) are rejected at plan, because
+    they do not render the values the module now sends.
+  - Chart `2.0.0` changes the module adapts to:
+    `serviceAccount.awsRoleArn` is no longer sent (S3 uses EKS Pod Identity,
+    which needs no annotation); `hpa.webhookProcessor` is sent as
+    `enabled = false`, because chart `2.0.0` would otherwise render an HPA
+    with the same name as the one in `scaling.tf` and fail the apply; and
+    `N8N_RUNNERS_TASK_TIMEOUT` is now also set in `env.taskRunner`, because
+    n8n 3.0 lowered its default to 60 seconds and the runner sidecar applies
+    the limit too, so `n8n_task_runner_timeout` reaches both.
+  - **`n8n_task_runner_python_enabled` is deprecated.** Chart `2.0.0` removed
+    `taskRunners.nativePythonRunner`: the runner image decides whether Python
+    runs, and the default `n8nio/runners` image runs it. `true` (the default)
+    still plans and has no effect. `false` now fails the plan; use a runner
+    image without Python through `n8n_task_runner_image_repository` and
+    `n8n_task_runner_image_tag` instead.
+  - `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS` and `N8N_NATIVE_PYTHON_RUNNER`
+    move from the module-managed names to the deprecated names that
+    `n8n_extra_env`, `n8n_worker_extra_env` and a pool's `extra_env` reject.
+    Both stay rejected; only the error message changes.
   - **`n8n_chart_version` now rejects any chart `1.x` at plan time**, via a
     new validation on the variable (`variables.tf`): the module passes n8n's
     environment through chart 2.0's `env.shared`/`env.worker` maps
@@ -192,8 +223,8 @@ this project adheres to the stability contract in
     chart-prerelease exemption (a pre-2.0 preview can no longer reach that
     check at all, since `n8n_chart_version`'s own validation rejects it
     first). `local.n8n_chart_has_worker_only_runners`'s verified-chart
-    allowlist narrows from six 1.x releases plus `2.0.0-rc.1` to
-    `2.0.0-rc.1` alone, for the same reason.
+    allowlist narrows from six 1.x releases to `2.0.0-rc.1` and `2.0.0`, for
+    the same reason.
   - **`N8N_CONCURRENCY_PRODUCTION_LIMIT` is now also reserved in a worker
     pool's `extra_env`** (each `n8n_worker_pools[*].extra_env`) whenever any
     `n8n_worker_pools` entry sets its own `concurrency`, not only when the
@@ -246,7 +277,7 @@ this project adheres to the stability contract in
     caller-managed license Secret is dropped, because chart 2.0's
     `secretRefs.existingSecret` and `license.existingSecret` are independent
     values and no longer have to share one Secret.
-  - Values chart `2.0.0-rc.1` removed, and fails the render on, are no
+  - Values chart 2.0 removed, and fails the render on, are no
     longer sent: `database.useExternal`, `redis.useExternal`,
     `s3.storage.mode` (`s3.enabled` alone selects the `s3` binary data mode),
     `taskRunners.broker.listenAddress` (the broker listens on localhost) and

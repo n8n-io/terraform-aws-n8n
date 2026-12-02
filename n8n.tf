@@ -49,7 +49,7 @@ locals {
 # ── Task runner auth token ─────────────────────────────────────────────────────
 # Generated once and stored in state. Used as the shared secret between the n8n
 # task broker (port 5679) and runner sidecars (workers only with chart
-# 2.0.0-rc.1 in queue mode). Only read when n8n_task_runners_enabled = true.
+# 2.0.0 in queue mode). Only read when n8n_task_runners_enabled = true.
 
 resource "random_password" "task_runner_token" {
   length  = 32
@@ -200,8 +200,8 @@ locals {
   # it whenever they cannot.
   #
   # The version, when one can be read:
-  #   - n8n_image_tag starts with a full MAJOR.MINOR.PATCH version ("2.27.4",
-  #     "2.27.4-mypackages"): that version decides.
+  #   - n8n_image_tag starts with a full MAJOR.MINOR.PATCH version ("3.4.1",
+  #     "3.4.1-mypackages"): that version decides.
   #   - Otherwise, for a custom image (n8n_image_repository set) with a
   #     non-null tag and task runners enabled, n8n_task_runner_image_tag,
   #     since that is where docs tell callers to put the underlying n8n
@@ -213,7 +213,7 @@ locals {
   # n8n_image_tag is null on the default chart repository: the chart's own
   # appVersion then applies, which for any pinned chart 2.x (n8n_chart_version
   # requires major 2 or higher) is a concrete n8n 2.x release comfortably
-  # above 2.30.0 (chart 2.0.0-rc.1's is 2.44.5). A floating tag proves
+  # above 2.30.0 (chart 2.0.0's is 3.4.1). A floating tag proves
   # nothing: the chart pulls with IfNotPresent, so `stable` or `latest` can
   # run an older image a node cached earlier. A custom n8n_chart_repository's
   # appVersion cannot be verified. An n8n_image_repository override with a
@@ -603,15 +603,15 @@ locals {
     # type, because a node type that resolves on main and not on workers
     # fails at execution time instead of at edit time.
     var.n8n_custom_extensions_path == null ? {} : { N8N_CUSTOM_EXTENSIONS = var.n8n_custom_extensions_path },
-    # n8n defaults scheduled to change. n8n warns on every pod start that
-    # these four will move in a future version and asks operators to set
-    # them explicitly to keep today's behavior.
+    # n8n defaults that n8n 3.0 changed. n8n 2.x warned on every pod start
+    # that these four would move, and n8n 3.0 moved them.
     #
     # Only the task timeout is emitted unconditionally, because only its
-    # change is a pure functional regression: n8n has announced the default
-    # drops from 300 to 60, which would abort every Code node task running
-    # longer than a minute after an upgrade that changed nothing else.
-    # Pinning it means an upgrade cannot move it silently. See
+    # change is a pure functional regression: n8n 3.0 dropped the default
+    # from 300 to 60, which aborts every Code node task running longer than
+    # a minute. Pinning it means an upgrade cannot move it silently. The
+    # runner applies the limit too, so local.n8n_env_task_runner sets the
+    # same value in env.taskRunner. See
     # var.n8n_task_runner_timeout for why the other three are not pinned.
     { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) },
     var.n8n_unverified_packages_enabled == null ? {} : { N8N_UNVERIFIED_PACKAGES_ENABLED = tostring(var.n8n_unverified_packages_enabled) },
@@ -730,7 +730,26 @@ locals {
   # them with envFrom (decision 0012), so a worker-only key here still wins
   # over a same-named env.shared key, exactly as queueMode.workerExtraEnv,
   # appended after config.extraEnv in worker containers, used to.
-  n8n_env_worker = { for e in var.n8n_worker_extra_env : e.name => e.value }
+  #
+  # N8N_CONCURRENCY_PRODUCTION_LIMIT comes first, only while
+  # n8n_execution_concurrency_limit is not -1: chart 2.0.0 removed
+  # executions.concurrency.productionLimit (the render fails on it) and asks
+  # for the variable in env.worker in queue mode, where n8n uses it as each
+  # worker's concurrency. -1 is n8n's own default, so nothing is emitted for
+  # it. n8n_worker_extra_env cannot repeat the name while it is set
+  # (local.n8n_managed_env_names), so the merge order never decides it.
+  n8n_env_worker = merge(
+    var.n8n_execution_concurrency_limit != -1 ? { N8N_CONCURRENCY_PRODUCTION_LIMIT = tostring(var.n8n_execution_concurrency_limit) } : {},
+    { for e in var.n8n_worker_extra_env : e.name => e.value },
+  )
+
+  # env.taskRunner: reaches the task runner sidecar only. env.shared does not
+  # reach it. n8n 3.0 lowered the task timeout default from 300 to 60 seconds,
+  # and the runner applies the limit as well as n8n, so pinning
+  # N8N_RUNNERS_TASK_TIMEOUT in env.shared alone would leave the runner on
+  # 60. Always emitted, like the env.shared entry; the map is inert when task
+  # runners are disabled, because there is no runner container to load it.
+  n8n_env_task_runner = { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) }
 }
 
 # ── Helm release ──────────────────────────────────────────────────────────────
@@ -836,10 +855,10 @@ resource "helm_release" "n8n" {
       # Omitted entirely while null, matching the chart's own default for
       # queueMode.workerConcurrency (empty, so n8n falls back to its own
       # default of 10). n8n_execution_concurrency_limit's own validation
-      # keeps this from ever coexisting with a non--1 productionLimit: chart
-      # 2.0 fails the render when both are set in queue mode (which this
-      # module always runs in), because n8n takes a worker's concurrency
-      # from the production limit and ignores this flag whenever it is set.
+      # keeps this from ever coexisting with N8N_CONCURRENCY_PRODUCTION_LIMIT
+      # in env.worker (local.n8n_env_worker): chart 2.0 fails the render when
+      # a worker gets both, because n8n takes a worker's concurrency from the
+      # production limit and ignores this flag whenever it is set.
       var.n8n_worker_concurrency != null ? { workerConcurrency = var.n8n_worker_concurrency } : {},
 
       # One additional worker Deployment and ScaledObject per pool. Omitted
@@ -924,7 +943,7 @@ resource "helm_release" "n8n" {
     # an explicit null behave the same, but omitting it keeps the rendered
     # values byte-identical for existing releases, which is what makes the
     # upgrade a no-op rather than a Helm diff.
-    # No useExternal: chart 2.0.0-rc.1 removed redis.useExternal and
+    # No useExternal: chart 2.0 removed redis.useExternal and
     # database.useExternal (the render fails on either); queue mode connects
     # to redis.host and database.type selects PostgreSQL.
     redis = merge({
@@ -980,7 +999,7 @@ resource "helm_release" "n8n" {
       } : {}
     )
 
-    # No s3.storage block: chart 2.0.0-rc.1 removed s3.storage.mode (the
+    # No s3.storage block: chart 2.0 removed s3.storage.mode (the
     # render fails on it); s3.enabled alone selects the s3 binary data mode.
     s3 = {
       enabled = true
@@ -991,15 +1010,13 @@ resource "helm_release" "n8n" {
       auth = { autoDetect = true }
     }
 
-    # S3 credentials are injected by EKS Pod Identity (s3.tf).
-    # awsRoleArn is provided only to satisfy the chart's template validation —
-    # the actual auth comes from the Pod Identity agent, not IRSA. The chart
-    # requires it whenever s3.auth.autoDetect is true, independently of who
-    # creates the account, so it stays set on both branches of `create`.
+    # S3 credentials are injected by EKS Pod Identity (s3.tf), which needs no
+    # ServiceAccount annotation. Chart 2.0.0 removed serviceAccount.awsRoleArn
+    # (the render fails on it); earlier charts required it only to pass their
+    # own template validation with s3.auth.autoDetect = true.
     serviceAccount = {
-      create     = !local.n8n_manages_service_account
-      name       = local.n8n_service_account_name
-      awsRoleArn = aws_iam_role.s3.arn
+      create = !local.n8n_manages_service_account
+      name   = local.n8n_service_account_name
     }
 
     # Bare Secret name, unlike the other three *_secret_ref inputs' nested or
@@ -1023,11 +1040,14 @@ resource "helm_release" "n8n" {
         maxReplicas                    = local.n8n_main_hpa_effective_max_replicas
         targetCPUUtilizationPercentage = var.n8n_main_hpa_cpu_threshold
       }
+      # Off: scaling.tf owns the webhook-processor HPA, under the same name
+      # the chart would use (n8n-webhook-processor). Chart 2.0.0 renders this
+      # HPA whenever it is enabled and KEDA does not scale webhook
+      # processors, where earlier charts skipped it under keda.enabled, so
+      # leaving it on would make the chart and Terraform create the same
+      # object and fail the apply.
       webhookProcessor = {
-        enabled                        = true
-        minReplicas                    = var.n8n_webhook_hpa_min_replicas
-        maxReplicas                    = var.n8n_webhook_hpa_max_replicas
-        targetCPUUtilizationPercentage = var.n8n_webhook_hpa_cpu_threshold
+        enabled = false
       }
     }
 
@@ -1042,8 +1062,8 @@ resource "helm_release" "n8n" {
     # slots full) even though the wait queue has drained, but jobs:active
     # alone can't tell how many more workers are needed, since each
     # worker's slot count is fixed regardless of replica count.
-    # Webhook processor HPA is created externally in scaling.tf (chart skips it
-    # when keda.enabled = true).
+    # Webhook processor HPA is created externally in scaling.tf
+    # (hpa.webhookProcessor.enabled = false above).
     #
     # When redis_transit_encryption_enabled = true both triggers additionally
     # carry TLS and an AUTH token, merged in from local.keda_redis_auth_metadata
@@ -1112,9 +1132,11 @@ resource "helm_release" "n8n" {
     }
 
     executions = {
-      timeout     = var.n8n_execution_timeout
-      timeoutMax  = var.n8n_execution_timeout_max
-      concurrency = { productionLimit = var.n8n_execution_concurrency_limit }
+      timeout    = var.n8n_execution_timeout
+      timeoutMax = var.n8n_execution_timeout_max
+      # No concurrency block: chart 2.0.0 removed
+      # executions.concurrency.productionLimit. The limit reaches workers as
+      # N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker (local.n8n_env_worker).
       data = {
         saveOnError          = var.n8n_executions_data_save_on_error
         saveOnSuccess        = var.n8n_executions_data_save_on_success
@@ -1135,11 +1157,13 @@ resource "helm_release" "n8n" {
       timezone = var.n8n_timezone
     }
 
-    # env.shared / env.worker: see local.n8n_env_shared and local.n8n_env_worker
-    # above for everything that lands in each map and why.
+    # env.shared / env.worker / env.taskRunner: see local.n8n_env_shared,
+    # local.n8n_env_worker and local.n8n_env_task_runner above for everything
+    # that lands in each map and why.
     env = {
-      shared = local.n8n_env_shared
-      worker = local.n8n_env_worker
+      shared     = local.n8n_env_shared
+      worker     = local.n8n_env_worker
+      taskRunner = local.n8n_env_task_runner
     }
 
     # ── Graceful shutdown ─────────────────────────────────────────────────────
@@ -1170,7 +1194,7 @@ resource "helm_release" "n8n" {
     }
 
     # ── Task runners ─────────────────────────────────────────────────────────
-    # When enabled, upstream chart 2.0.0-rc.1 adds a runner sidecar to worker
+    # When enabled, upstream chart 2.0.0 adds a runner sidecar to worker
     # pods only in queue mode, isolating JavaScript and Python from the n8n
     # process. The worker's n8n container runs a task broker on port 5679; its
     # sidecar connects over localhost using the auto-generated auth token.
@@ -1179,20 +1203,22 @@ resource "helm_release" "n8n" {
     # which defaults the repository to n8nio/runners and the tag to the n8n
     # application image's resolved tag (including appVersion fallback). The
     # tag default is correct for a published n8n tag but wrong for a custom
-    # image tagged something like "2.27.4-mypackages", since no such
+    # image tagged something like "3.4.1-mypackages", since no such
     # `n8nio/runners` tag exists, hence the n8n_task_runner_image_tag override.
     # n8n_task_runner_image_repository lets the runner image itself be
     # mirrored, independently of n8n_image_repository. Repository and tag are
     # merged key by key, not as a whole `image` map, so setting one does not
     # blank the other the same way the top-level image block below avoids it.
     # Both merged in only when set so the chart's inheritance stays the default.
-    # authToken: chart 2.0.0-rc.1 removed taskRunners.authToken.value (the
+    # authToken: chart 2.0 removed taskRunners.authToken.value (the
     # render fails on it). With secretRefs.existingSecret set, which this
     # module always does, the chart would read the token from that Secret,
     # which may be the caller's own (n8n_encryption_key_secret_ref), so the
     # token gets its own module-managed Secret instead and the chart is
     # pointed at it. broker.listenAddress is gone too: the broker listens on
-    # localhost, which the sidecar shares with n8n.
+    # localhost, which the sidecar shares with n8n. nativePythonRunner is gone
+    # in chart 2.0.0: the runner image decides whether Python runs, and the
+    # default n8nio/runners image runs it (see n8n_task_runner_python_enabled).
     taskRunners = merge({
       enabled = var.n8n_task_runners_enabled
       authToken = {
@@ -1206,7 +1232,6 @@ resource "helm_release" "n8n" {
         logLevel            = "info"
         autoShutdownTimeout = var.n8n_task_runner_auto_shutdown_timeout
       }
-      nativePythonRunner = var.n8n_task_runner_python_enabled
       resources = {
         requests = { cpu = var.n8n_task_runner_cpu_request, memory = var.n8n_task_runner_memory_request }
         limits   = { cpu = var.n8n_task_runner_cpu_limit, memory = var.n8n_task_runner_memory_limit }
@@ -1269,7 +1294,7 @@ resource "helm_release" "n8n" {
     # selected chart defaults apply untouched (the chart uses its appVersion). Repository
     # and tag are merged key by key rather than as a whole `image` map so setting
     # one does not blank the other: yamlencode would emit `repository: null`,
-    # which the chart renders into an unpullable `null:2.27.4` reference.
+    # which the chart renders into an unpullable `null:3.4.1` reference.
     var.n8n_image_repository == null && var.n8n_image_tag == null ? {} : {
       image = merge(
         var.n8n_image_repository == null ? {} : { repository = var.n8n_image_repository },
@@ -1303,7 +1328,7 @@ resource "helm_release" "n8n" {
     # CAVEAT: podAnnotations is accepted by the templates but is NOT documented
     # in the chart's values.yaml, so it is an implicit interface that could be
     # renamed without a breaking-change note. Verified present at the pinned
-    # n8n_chart_version (2.0.0-rc.1, deployment-{main,worker,webhook-processor}.yaml)
+    # n8n_chart_version (2.0.0, deployment-{main,worker,webhook-processor}.yaml)
     # and present as far back as 1.10.0. If a chart
     # bump ever silently drops it, rotation goes back to being manual rather
     # than breaking anything, and the tests in defaults.tftest.hcl pin the shape.
@@ -1346,18 +1371,35 @@ resource "helm_release" "n8n" {
   ))]
 
   lifecycle {
-    # A hard stop rather than a check: a chart that predates
+    # A hard stop rather than a check: a 1.x chart that predates
     # queueMode.workerGroups accepts the key and renders nothing, so with
     # pools declared this release would apply clean, switch
     # N8N_WORKER_POOLS_ENABLED on across every pod, and leave no pool
-    # Deployment or ScaledObject behind it. A prerelease version is exempt
-    # automatically (local.n8n_chart_renders_worker_pools takes it at the
-    # caller's word), so a preview build still installs; a numbered version
+    # Deployment or ScaledObject behind it. A 2.x chart without the feature
+    # rejects the key at install instead, which this moves to plan time. A
+    # "-preview." prerelease is exempt automatically
+    # (local.n8n_chart_renders_worker_pools takes it at the caller's word),
+    # so a preview build still installs; any other version
     # is exempt only if the caller attests it via
     # n8n_worker_pools_chart_verified. See worker-pools.tf.
     precondition {
       condition     = length(var.n8n_worker_pools) > 0 ? local.n8n_chart_renders_worker_pools : true
       error_message = local.n8n_worker_pools_chart_error
+    }
+
+    # Chart 2.x needs n8n 3.x. Chart 2.0.0 sets N8N_RUNNERS_MODE=external on
+    # main, gives main no runner token, and no longer sets
+    # OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS, which is the n8n 3.x setup. An
+    # n8n 2.x main then starts a task runner anyway and stops with
+    # MissingAuthTokenError (n8n 2.44.5, start.ts and task-runner-module.ts),
+    # so the release never becomes ready. n8n_chart_version already requires
+    # chart major 2, so this applies to every accepted chart. Only a readable
+    # version is checked (local.n8n_image_version_core: n8n_image_tag, or
+    # the runner tag for a custom image); a null tag uses the chart's own
+    # appVersion, and a tag with no version cannot be judged.
+    precondition {
+      condition     = local.n8n_image_version_core == null ? true : tonumber(local.n8n_image_version_core[0]) >= 3
+      error_message = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. Upgrading from n8n 2.x is one-way; see docs/upgrading-n8n.md."
     }
   }
 
@@ -1386,7 +1428,7 @@ resource "helm_release" "n8n" {
 }
 
 # ── Pod disruption budgets ────────────────────────────────────────────────────
-# The chart (2.0.0-rc.1, the default) renders a budget for the main pods only, and
+# The chart (2.0.0, the default) renders a budget for the main pods only, and
 # only in multi-main, so the webhook processors and default workers get theirs
 # here, selecting the labels the chart puts on those Deployments' pods.
 # maxUnavailable = 1, not
@@ -1781,8 +1823,8 @@ check "otel_tuning_requires_master_switch" {
 # applied, and execution data keeps going to PostgreSQL. The failure is entirely
 # silent, which is what makes it worth a plan-time warning.
 #
-# Only a tag shaped like MAJOR.MINOR.<rest> is compared (this covers "2.27.4"
-# and "2.27.4-alpine"); anything else, including null (the chart's floating
+# Only a tag shaped like MAJOR.MINOR.<rest> is compared (this covers "3.4.1"
+# and "3.4.1-alpine"); anything else, including null (the chart's floating
 # `stable`) and pre-release or channel tags, is left alone rather than guessed
 # at. Written as nested ternaries because Terraform 1.9 does not short-circuit
 # `&&`/`||` (see AGENTS.md), so the numeric comparisons must sit on a branch
@@ -1860,7 +1902,7 @@ check "graceful_shutdown_fits_grace_period" {
 check "custom_image_repository_needs_an_explicit_tag" {
   assert {
     condition     = var.n8n_image_repository != null ? var.n8n_image_tag != null : true
-    error_message = "n8n_image_repository is set but n8n_image_tag is null, so the chart appends the selected chart version's default tag, its appVersion (2.44.5 for the default upstream chart 2.0.0-rc.1; other chart versions use their own). If this tag is absent from the custom repository, the pods fail with ImagePullBackOff. Set n8n_image_tag to a tag that exists in this repository. Ignore this warning only if the repository publishes the selected chart's default tag."
+    error_message = "n8n_image_repository is set but n8n_image_tag is null, so the chart appends the selected chart version's default tag, its appVersion (3.4.1 for the default upstream chart 2.0.0; other chart versions use their own). If this tag is absent from the custom repository, the pods fail with ImagePullBackOff. Set n8n_image_tag to a tag that exists in this repository. Ignore this warning only if the repository publishes the selected chart's default tag."
   }
 }
 
@@ -1877,7 +1919,7 @@ check "custom_image_tag_needs_a_task_runner_tag" {
         ) : true
       ) : true
     ) : true
-    error_message = "A custom n8n image (n8n_image_repository + n8n_image_tag) is set with task runners enabled and the default runner repository, but n8n_task_runner_image_tag is null. The chart tags the runner sidecar from the app image, so the sidecar resolves to n8nio/runners:<n8n_image_tag> and every pod carrying a runner sidecar (workers only in upstream chart 2.0.0-rc.1 queue mode) fails with ImagePullBackOff unless that exact tag exists upstream, which fails the apply rather than completing with broken pods. Set n8n_task_runner_image_tag to the n8n version the custom image is built from. Ignore this warning if the custom image's tag is itself a published n8n version."
+    error_message = "A custom n8n image (n8n_image_repository + n8n_image_tag) is set with task runners enabled and the default runner repository, but n8n_task_runner_image_tag is null. The chart tags the runner sidecar from the app image, so the sidecar resolves to n8nio/runners:<n8n_image_tag> and every pod carrying a runner sidecar (workers only in upstream chart 2.0.0 queue mode) fails with ImagePullBackOff unless that exact tag exists upstream, which fails the apply rather than completing with broken pods. Set n8n_task_runner_image_tag to the n8n version the custom image is built from. Ignore this warning if the custom image's tag is itself a published n8n version."
   }
 }
 

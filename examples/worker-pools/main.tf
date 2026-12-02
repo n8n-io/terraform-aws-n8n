@@ -165,7 +165,7 @@ module "n8n" {
   # sidecar), which takes the peak from small's 15,400m to 24,400m. The pinned
   # preview chart (n8n_chart_version, below) is not on the module's
   # worker-only-task-runner allowlist, so main pods still carry the sidecar
-  # too -- unlike the module's own default chart (2.0.0-rc.1), where small's
+  # too -- unlike the module's own default chart (2.0.0), where small's
   # baseline would be 14,200m. The default
   # node_max of 6 t3.xlarge only schedules about 21,720m, so it needs 8.
   #

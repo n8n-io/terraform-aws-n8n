@@ -67,7 +67,7 @@ if [[ -n "${N8N_CHART_DIR:-}" ]]; then
 else
   helm pull "$chart_repository/n8n" --version "$chart_version" --untar --untardir "$tmp"
   app_version=$(console <<< "yamldecode(file(\"$tmp/n8n/Chart.yaml\")).appVersion")
-  [[ "$app_version" == "2.44.5" ]] || { echo "Review image fallback tests for appVersion=$app_version" >&2; exit 1; }
+  [[ "$app_version" == "3.4.1" ]] || { echo "Review image fallback tests for appVersion=$app_version" >&2; exit 1; }
 fi
 
 # Chart 1.16.0 skips the single-main PDB (n8n-io/n8n-hosting#228) and adds the
@@ -210,7 +210,7 @@ echo "PASS: chart $chart_version, main/worker/webhook-processor containers load 
 # Explicit app tags must override appVersion; runner tags follow the app unless
 # explicitly set. Custom repositories must not reset either explicit tag.
 # The explicit scenario deliberately picks a tag other than the pinned
-# chart's appVersion (2.43.5): using the same value would make "explicit tag
+# chart's appVersion (3.4.1): using the same value would make "explicit tag
 # wins" indistinguishable from "fallback to appVersion" wins by coincidence.
 for scenario in explicit custom; do
   args=(--set-string image.tag=2.39.6)
@@ -475,3 +475,60 @@ echo "PASS: chart $chart_version, module env.shared renders with license cert + 
 # from s3.storage.mode (templates/_env.tpl), just as a shared ConfigMap key
 # loaded through envFrom now, like every other plain chart value (decision
 # 0012), rather than as a container's explicit env entry.
+
+# The module's env.worker and env.taskRunner maps and its hpa value against the
+# real chart, with n8n_execution_concurrency_limit set. Chart 2.0.0 removed
+# executions.concurrency.productionLimit and asks for the limit in env.worker,
+# n8n 3.0 needs the task timeout on the runner sidecar too, and chart 2.0.0
+# renders its own webhook-processor HPA unless hpa.webhookProcessor is off,
+# which would clash with the one in scaling.tf. The tftest.hcl runs can only
+# pin the locals, because helm_release.values is unknown under plan mocks;
+# this proves the chart side:
+#   - N8N_CONCURRENCY_PRODUCTION_LIMIT lands in the worker ConfigMap only;
+#   - N8N_RUNNERS_TASK_TIMEOUT lands in the task-runner ConfigMap, and the
+#     task-runner container loads that ConfigMap with envFrom;
+#   - no HorizontalPodAutoscaler targets the webhook-processor Deployment.
+console -var='n8n_execution_concurrency_limit=50' -var='n8n_task_runner_timeout=900' \
+  <<< 'jsonencode({env={shared=nonsensitive(local.n8n_env_shared),worker=local.n8n_env_worker,taskRunner=local.n8n_env_task_runner},hpa={webhookProcessor={enabled=false}}})' \
+  > "$tmp/env-maps-values.json"
+env_maps_args=(-f "$tmp/values.json" -f "$tmp/env-maps-values.json"
+  --set secretRefs.existingSecret=test-core
+  --set license.enabled=true --set license.existingSecret.name=test-license
+  --set queueMode.enabled=true --set webhookProcessor.enabled=true
+  --set keda.enabled=true --set taskRunners.enabled=true)
+helm template n8n "$tmp/n8n" "${env_maps_args[@]}" > "$tmp/env-maps-all.yaml"
+helm template n8n "$tmp/n8n" "${env_maps_args[@]}" \
+  --show-only templates/configmap.yaml > "$tmp/env-maps-configmap.yaml"
+split_yaml_docs "$tmp/env-maps-configmap.yaml" "$tmp/env-maps-configmap-doc-"
+for doc in "$tmp"/env-maps-configmap-doc-*; do
+  console <<< "jsonencode(yamldecode(file(\"$doc\")))" > "$doc.json"
+done
+jq -s -e '
+  (map(select(.metadata.name == "n8n-worker")) | length == 1 and .[0].data.N8N_CONCURRENCY_PRODUCTION_LIMIT == "50")
+  and (map(select(.metadata.name != "n8n-worker") | .data | has("N8N_CONCURRENCY_PRODUCTION_LIMIT")) | any | not)
+' "$tmp"/env-maps-configmap-doc-*.json >/dev/null \
+  || { echo "FAIL: N8N_CONCURRENCY_PRODUCTION_LIMIT must be in the n8n-worker ConfigMap only" >&2; exit 1; }
+jq -s -e '
+  map(select(.metadata.name == "n8n-task-runner")) | length == 1 and .[0].data.N8N_RUNNERS_TASK_TIMEOUT == "900"
+' "$tmp"/env-maps-configmap-doc-*.json >/dev/null \
+  || { echo "FAIL: N8N_RUNNERS_TASK_TIMEOUT must reach the n8n-task-runner ConfigMap" >&2; exit 1; }
+helm template n8n "$tmp/n8n" "${env_maps_args[@]}" \
+  --show-only templates/deployment-worker.yaml > "$tmp/env-maps-deployment-worker.yaml"
+console <<< "jsonencode(yamldecode(file(\"$tmp/env-maps-deployment-worker.yaml\")))" > "$tmp/env-maps-deployment-worker.json"
+jq -e '
+  [.spec.template.spec.containers[] | select(.name == "task-runner") | .envFrom[]? | .configMapRef.name]
+  | index("n8n-task-runner") != null
+' "$tmp/env-maps-deployment-worker.json" >/dev/null \
+  || { echo "FAIL: the task-runner container must load the n8n-task-runner ConfigMap via envFrom" >&2; exit 1; }
+split_yaml_docs "$tmp/env-maps-all.yaml" "$tmp/env-maps-all-doc-"
+for doc in "$tmp"/env-maps-all-doc-*; do
+  [[ "$doc" == *.json ]] && continue
+  grep -q '^kind: HorizontalPodAutoscaler' "$doc" || continue
+  console <<< "jsonencode(yamldecode(file(\"$doc\")))" > "$doc.json"
+done
+if ls "$tmp"/env-maps-all-doc-*.json >/dev/null 2>&1 \
+  && jq -s -e 'map(select(.spec.scaleTargetRef.name == "n8n-webhook-processor")) | length > 0' \
+    "$tmp"/env-maps-all-doc-*.json >/dev/null; then
+  echo "FAIL: the chart must not render a webhook-processor HPA; scaling.tf owns it" >&2; exit 1
+fi
+echo "PASS: chart $chart_version, production limit in env.worker only, task timeout on the runner sidecar, no chart-owned webhook HPA"

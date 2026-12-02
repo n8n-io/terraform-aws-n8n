@@ -33,9 +33,10 @@ n8n_chart_version = "2.0.0-preview.workerpools.1"
 # n8n_worker_pools_chart_verified = true  # only if that mirror serves a numbered (non-prerelease) build, or a pre-2.0 preview, you have confirmed renders pools on the chart 2.0 env model
 
 # First n8n release that reads N8N_WORKER_POOLS_ENABLED and N8N_WORKER_POOL_NAME
-# is 2.39.0. The chart's floating `stable` tag may still be older, and an older
-# image ignores both variables without complaint, so pin explicitly.
-n8n_image_tag = "2.39.0"
+# is 2.39.0, and chart 2.x needs n8n 3.x, so pin an n8n 3.x version. A preview
+# chart's own default may be older, and an older image ignores both variables
+# without complaint, so pin explicitly.
+n8n_image_tag = "3.4.1"
 
 # AWS region. Change if you're deploying outside us-east-1.
 # aws_region = "eu-west-1"

@@ -6,8 +6,8 @@ This covers bumping the deployed n8n version on an existing deployment. It does 
 
 | Variable | Controls | Default |
 | --- | --- | --- |
-| `n8n_chart_version` | The [n8n Helm chart](https://github.com/n8n-io/n8n-hosting/tree/main/charts/n8n) version, which determines the chart's templates, defaults, and which values it accepts. | `"2.0.0-rc.1"`, pinned |
-| `n8n_image_tag` | The n8n application image tag actually running inside the pods. | `null`, meaning the selected chart's default applies (`appVersion: 2.44.5` in chart `2.0.0-rc.1`) |
+| `n8n_chart_version` | The [n8n Helm chart](https://github.com/n8n-io/n8n-hosting/tree/main/charts/n8n) version, which determines the chart's templates, defaults, and which values it accepts. | `"2.0.0"`, pinned |
+| `n8n_image_tag` | The n8n application image tag actually running inside the pods. | `null`, meaning the selected chart's default applies (`appVersion: 3.4.1` in chart `2.0.0`) |
 | `n8n_task_runner_image_tag` | Task runner image tag; keep aligned with the underlying n8n version when using a custom application tag. | `null`, meaning the application image tag |
 
 Bumping the image tag alone gets you a new n8n version without changing the chart's templates or value schema. Bumping the chart version can also change what values the chart accepts, so treat it as the larger-blast-radius change of the two.
@@ -353,23 +353,99 @@ the launcher's health server), or the apply rolling back to `1.15.0`.
 
 The worker-only task-runner capacity accounting covers `1.16.0`.
 
-## Moving from chart 1.16.0 to 2.0.0-rc.1
+## Moving from chart 1.16.0 to 2.0.0
 
-`n8n_chart_version` now defaults to `"2.0.0-rc.1"` (was `"1.16.0"`), a chart
-2.0 release candidate published at the existing default
-`n8n_chart_repository` (`oci://ghcr.io/n8n-io/n8n-helm-chart`; appVersion
-`2.44.5`, n8n 2.x). This module's Helm values target chart 2.0's schema
+`n8n_chart_version` now defaults to `"2.0.0"` (was `"1.16.0"`), published
+at the existing default `n8n_chart_repository`
+(`oci://ghcr.io/n8n-io/n8n-helm-chart`; appVersion `3.4.1`). **With
+`n8n_image_tag` unset, this upgrade also moves n8n from 2.x to 3.x**, which is
+one-way; read **n8n 3.0** below before you apply. This module's Helm values target chart 2.0's schema
 ([n8n-io/n8n-hosting#250](https://github.com/n8n-io/n8n-hosting/pull/250),
 [#203](https://github.com/n8n-io/terraform-aws-n8n/issues/203)): env vars are
 per-component maps (`env.shared`, `env.worker`, …) rather than the `1.x`
-`config.extraEnv`-style lists, with no `1.x` compatibility path. As a release
-candidate rather than a numbered release, `2.0.0-rc.1` sits outside the
-usual chart-pin verification tiers in `docs/versioning.md` until chart 2.0
-ships a stable release. On chart `2.x`, the module's
+`config.extraEnv`-style lists, with no `1.x` compatibility path. On chart `2.x`, the module's
 `DB_POSTGRESDB_SSL_ENABLED` entry goes through `env.shared` and is omitted
 whenever the chart itself renders Postgres SSL settings (chart major `>= 2`,
 regardless of repository or prerelease suffix — see
 [docs/versioning.md](./versioning.md)).
+
+**n8n 3.0.** The chart's default image is n8n `3.4.1`. n8n 3.0 changes the
+database on its first start, and n8n 2.x cannot run against it afterwards, so
+going back means restoring a backup. Before you apply:
+
+1. In n8n 2.x, open **Settings > Migration Report** as an owner or admin, and
+   fix what it marks "Upgrade blocked" and "Executions will fail". See n8n's
+   [Migration Report guide](https://docs.n8n.io/changelog/v30-migration-tool)
+   and [3.0 breaking changes](https://docs.n8n.io/changelog/v30-breaking-changes/).
+2. Back up the database, and keep the encryption key with the backup. See
+   [Rolling back](#rolling-back).
+3. Check the n8n 3.0 changes below that the module does not handle for you.
+
+What n8n 3.0 changes, and what the module does about it:
+
+- **Code node task timeout** drops from 300 to 60 seconds. The module already
+  pins `n8n_task_runner_timeout` (default `300`), and now sets it on the task
+  runner sidecar too, because the runner applies the limit as well. This
+  keeps JavaScript tasks at their n8n 2.x limit, but raises Python tasks,
+  which stopped at 60 seconds in n8n 2.x, to 300. Set
+  `n8n_task_runner_timeout = 60` to keep Python at 60, which also limits
+  JavaScript to 60.
+- **Compression node limits** drop to 256 MiB decompressed and 1,000 archive
+  entries, and **unverified community packages** are no longer installed or
+  loaded. The module leaves these to n8n. To keep the n8n 2.x behavior, set
+  `n8n_compression_max_decompressed_size_bytes = 2147483648`,
+  `n8n_compression_max_zip_entries = 5000` and
+  `n8n_unverified_packages_enabled = true`.
+- **Managed community packages.** With `N8N_COMMUNITY_PACKAGES_MANAGED_BY_ENV`
+  set to `true`, an unverified package in `N8N_COMMUNITY_PACKAGES` stops main
+  from starting, not just that package from loading. Set
+  `n8n_unverified_packages_enabled = true`, or remove the package from the
+  list, before you apply.
+- **SSRF protection** is still off by default. If you turned it on
+  (`N8N_SSRF_PROTECTION_ENABLED=true`), its default block list now also
+  blocks `100.64.0.0/10`, `::/128`, `2002::/16` and `64:ff9b::/96`. Some pod
+  networks use `100.64.0.0/10`. Add any range your workflows call to
+  `N8N_SSRF_ALLOWED_IP_RANGES`.
+- **Content-Security-Policy** is enforced, where n8n 2.x only reported
+  violations, and **Chat Hub** is off. The module has no inputs for these.
+  Use `n8n_extra_env` if you need the n8n 2.x behavior; the chart's
+  `UPGRADING.md` lists the variables.
+- **Encryption key rotation** is on. On its first start, main creates a data
+  key in the database, and exits if its database user cannot. The
+  module-managed database user can. With `create_database = false`, make sure
+  the user n8n connects as can write to n8n's tables, as it already must for
+  migrations.
+- **Removed variables.** n8n 3.0 no longer reads `N8N_DB_PING_TIMEOUT` (use
+  `db_ping_timeout_ms`), `N8N_WORKFLOW_TAGS_DISABLED`,
+  `N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION`, `N8N_MIGRATE_FS_STORAGE_PATH`,
+  `N8N_AGENTS_SKILLS_HUB_ENABLED`, `N8N_ENV_FEAT_CRED_SHARING`,
+  `N8N_INSTANCE_AI_LOCAL_GATEWAY_DISABLED` and
+  `N8N_INSTANCE_AI_GATEWAY_API_KEY`. Remove any of them from
+  `n8n_extra_env` and `n8n_worker_extra_env`. The module does not reject
+  them; n8n logs a warning for most of them.
+- **Python in task runners.** The runner image now decides whether Python
+  runs, and the default `n8nio/runners` image runs it.
+  `n8n_task_runner_python_enabled` is deprecated: `true` (the default) still
+  plans, and `false` fails the plan.
+- **Custom runner config.** If you set `n8n_task_runner_custom_config`, add
+  `--no-experimental-webstorage` to the JavaScript runner's arguments in
+  your `n8n-task-runners.json`.
+- **Image contents.** The n8n image no longer includes GraphicsMagick. A
+  derived image or an Execute Command node that calls `gm` needs it
+  installed in your own image.
+
+**Do not pin an n8n 2.x image on chart `2.0.0`.** Chart `2.0.0` sets
+`N8N_RUNNERS_MODE=external` on main, gives main no runner token, and no
+longer sets `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS`. n8n 3.x expects that
+setup. n8n 2.x then tries to start a task runner on main and stops with a
+missing-token error, so the main pods never become ready. `terraform plan`
+therefore fails when `n8n_image_tag` (or, for a custom image,
+`n8n_task_runner_image_tag`) reads as a version below 3.0. Leave
+`n8n_image_tag` unset, or set it to an n8n 3.x version, and do not split the
+chart upgrade from the n8n upgrade. The failure follows from the chart
+templates and n8n 2.44.5's source; it was not reproduced live. The live upgrade and
+rollback test for this pull request ran on chart `2.0.0-rc.1` with n8n 2.x,
+not on `2.0.0`.
 
 **Every n8n pod rolls once**, the same as any chart version bump: the
 chart's `helm.sh/chart` label and the rendered env shape both change, so
@@ -404,10 +480,13 @@ defaults to `null`: the module then omits `queueMode.workerConcurrency`
 entirely and n8n's own built-in default (`10`) applies, instead of the
 module always sending `10` as before. Chart `2.0` fails to render if
 `queueMode.workerConcurrency` is set together with
-`executions.concurrency.productionLimit` at anything other than `-1`,
-because n8n honors `productionLimit` for worker job concurrency regardless
-of `workerConcurrency`, so the chart rejects the pair as a conflict rather
-than silently preferring one. `n8n_execution_concurrency_limit`'s default
+`N8N_CONCURRENCY_PRODUCTION_LIMIT` on workers, because n8n honors the
+production limit for worker job concurrency regardless of
+`workerConcurrency`, so the chart rejects the pair as a conflict rather
+than silently preferring one. Chart `2.0.0` removed
+`executions.concurrency.productionLimit`, so the module now sets a non-`-1`
+`n8n_execution_concurrency_limit` as `N8N_CONCURRENCY_PRODUCTION_LIMIT` in
+`env.worker`. `n8n_execution_concurrency_limit`'s default
 changes from `100` to `-1` (n8n's own "unlimited" sentinel) so the pair no
 longer conflicts by default; it remains an ordinary, overridable input
 beyond that. Set `n8n_worker_concurrency` together with a non-`-1`
@@ -479,7 +558,7 @@ which changes three things:
 unchanged.
 
 **Worker pool `extra_env` users: this does not reach pool pods yet.** Chart
-`2.0.0-rc.1` has no `queueMode.workerGroups`, and `worker-pools.tf` still
+`2.0.0` has no `queueMode.workerGroups`, and `worker-pools.tf` still
 emits a pool's `extra_env` in the pre-2.0 list shape it expects. Until
 worker pools land on a chart `2.0` release (see `docs/versioning.md`'s Chart
 2.0 upgrade requirements), a worker pool's `extra_env` is not wired to any
@@ -496,7 +575,7 @@ currently be deployed until upstream rebases that branch. See
 `examples/worker-pools/README.md`.
 
 **Other chart changes you will see.** Verified against the published
-`2.0.0-rc.1` release (`oci://ghcr.io/n8n-io/n8n-helm-chart`), not against a
+`2.0.0` release (`oci://ghcr.io/n8n-io/n8n-helm-chart`), not against a
 live upgrade. Each item below is a chart default this module does not set
 (confirmed against `n8n.tf`/`locals.tf`), so it applies exactly as the
 chart ships it:
@@ -533,8 +612,12 @@ that window (crash, eviction, node drain) can stay in
 `CreateContainerConfigError` until the rollout finishes. The module keeps
 the Terraform-owned legacy Secret keys (see **Secret contract change**
 above), and a completed Helm rollback restores the chart-owned objects, so
-the window closes either way. Upgrade in a low-traffic window, and avoid node
-drains and node group updates until the release reports `deployed`.
+that part of the window closes either way. A Helm rollback does not restore
+the database. The module sets `atomic = true`, so a failed apply rolls the
+release back by itself, and once any n8n 3.x pod has started, that brings
+n8n 2.x pods back against a database they cannot run on. See
+[Rolling back](#rolling-back). Upgrade in a low-traffic window, and avoid
+node drains and node group updates until the release reports `deployed`.
 
 ## Before bumping
 
@@ -617,13 +700,22 @@ numbers longer.
 
 Do not only restore the old tags. If the upgrade ran database migrations, stop n8n and either run `n8n db:revert` on the current version once per reversible migration or restore the pre-upgrade database. Check release notes for irreversible migrations. Then restore the previous chart, application, and task-runner tags and apply. See n8n's [reverting an upgrade](https://docs.n8n.io/deploy/host-n8n/install-options/install-with-npm/#reverting-an-upgrade) guidance.
 
-**Rolling back from chart `2.x` to chart `1.x`.** This module version rejects any chart `1.x` at plan, so restoring `n8n_chart_version = "1.16.0"` alone fails. Roll the module back too:
+**Rolling back from chart `2.x` to chart `1.x`.** This module version rejects any chart `1.x` at plan, so restoring `n8n_chart_version = "1.16.0"` alone fails. Roll the module back too.
 
-1. Handle database migrations as described above.
-2. Pin the module back to the release you upgraded from (`0.6.0` or earlier): the registry `version`, or the `ref` in a Git `source`. Restore the previous chart, application, and task-runner tags with it, then run `terraform init` so Terraform installs that module version. Do not add `-upgrade`, which can also move your providers.
-3. Restore that release's inputs. In particular, `n8n_execution_concurrency_limit` defaulted to `100` and `n8n_worker_concurrency` to `10` there. Inputs added in this release, such as `n8n_otel_exporter_otlp_headers_secret_ref`, do not exist in the older version.
-4. If you use `n8n_encryption_key_secret_ref`, your own Secret must carry `N8N_HOST`, `N8N_PORT` and `N8N_PROTOCOL` as well as `N8N_ENCRYPTION_KEY`: chart `1.x` requires all four, and the module does not write them on that path. Without `n8n_encryption_key_secret_ref`, the module-managed Secret already carries all four.
-5. Run `terraform plan`, review it, and apply.
+First decide whether the database needs restoring. n8n 3.0 changes the database on its first start, and n8n 2.x cannot run against it afterwards; `n8n db:revert` does not cover this. If any n8n 3.x pod started, assume the database was changed. If the apply failed before any n8n 3.x pod started, for example on a render error, the database is unchanged and needs no restore. A restore discards everything written since the backup, so do not restore when you do not need to.
+
+When the database needs restoring:
+
+1. Stop every n8n writer before you restore, including n8n 2.x pods that an automatic `atomic` rollback brought back. Autoscalers scale a Deployment back up after `kubectl scale`, so first pause the worker ScaledObject (`kubectl -n <namespace> annotate scaledobject n8n-worker autoscaling.keda.sh/paused-replicas=0 --overwrite`) and delete the main and webhook-processor HPAs (`kubectl -n <namespace> delete hpa n8n-main n8n-webhook-processor`; Helm and Terraform recreate them on the next apply). Then scale the `n8n-main`, `n8n-worker` and `n8n-webhook-processor` Deployments to 0.
+2. Restore the database backup you took before the upgrade. Use the encryption key that the backup was taken with: n8n cannot decrypt the stored credentials with any other key.
+3. Continue with the steps below, which restart n8n 2.x.
+
+Then, in every case:
+
+1. Pin the module back to the release you upgraded from (`0.6.0` or earlier): the registry `version`, or the `ref` in a Git `source`. Restore the previous chart, application, and task-runner tags with it, then run `terraform init` so Terraform installs that module version. Do not add `-upgrade`, which can also move your providers.
+2. Restore that release's inputs. In particular, `n8n_execution_concurrency_limit` defaulted to `100` and `n8n_worker_concurrency` to `10` there. Inputs added in this release, such as `n8n_otel_exporter_otlp_headers_secret_ref`, do not exist in the older version.
+3. If you use `n8n_encryption_key_secret_ref`, your own Secret must carry `N8N_HOST`, `N8N_PORT` and `N8N_PROTOCOL` as well as `N8N_ENCRYPTION_KEY`: chart `1.x` requires all four, and the module does not write them on that path. Without `n8n_encryption_key_secret_ref`, the module-managed Secret already carries all four.
+4. Run `terraform plan`, review it, and apply.
 
 A Helm-only rollback (`helm rollback`) restores the chart `1.x` pods, but leaves the Terraform configuration targeting chart `2.x`. The next `terraform apply` upgrades again.
 

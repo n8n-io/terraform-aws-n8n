@@ -563,11 +563,11 @@ locals {
   # serviceAccount.create = false with an externally managed name is
   # documented in its own values.yaml, naming Terraform as the example.
   #
-  # Chart 2.0.0-rc.1, the version this module pins by default, added that
+  # Chart 2.0, the version this module pins by default (2.0.0), added that
   # top-level imagePullSecrets value (values.yaml), which
   # templates/deployment-{main,worker,webhook-processor}.yaml render directly
   # onto every pod spec, independent of which ServiceAccount is in play
-  # (verified against the pulled 2.0.0-rc.1 chart). var.n8n_image_pull_secrets
+  # (verified against the pulled 2.0.0-rc.1 and 2.0.0 charts). var.n8n_image_pull_secrets
   # could be passed straight through to that value instead, making this
   # whole ServiceAccount take-over unnecessary for this purpose. Left as the
   # pre-2.0 workaround for now (see docs/upgrading-n8n.md); switching is a
@@ -905,7 +905,6 @@ locals {
     # license). DB_*, QUEUE_*, N8N_RUNNERS_*, N8N_EXTERNAL_STORAGE_S3_*,
     # N8N_MULTI_MAIN_*, and AWS_* are covered by n8n_managed_env_prefixes.
     "EXECUTIONS_MODE",
-    "OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS",
     "N8N_DEFAULT_BINARY_DATA_MODE",
     "N8N_LICENSE_ACTIVATION_KEY",
     # Owned by var.n8n_worker_pools. N8N_WORKER_POOLS_ENABLED is emitted only
@@ -942,7 +941,6 @@ locals {
     "N8N_EDITOR_BASE_URL",
     "N8N_PROXY_HOPS",
     "N8N_DISABLE_PRODUCTION_MAIN_PROCESS",
-    "N8N_NATIVE_PYTHON_RUNNER",
     "TZ",
     "N8N_DISABLED_MODULES",
     "N8N_EXTERNAL_SECRETS_UPDATE_INTERVAL",
@@ -989,9 +987,10 @@ locals {
     # see a clash, the same conditional pattern as NODE_OPTIONS above. Two
     # cases here (a third, a pool's own concurrency, is checked separately
     # below -- see n8n_managed_env_names): (1) n8n_execution_concurrency_limit
-    # != -1, where the chart computes the name itself from
-    # executions.concurrency.productionLimit and n8n.validateEnv rejects a
-    # literal env.shared/env.worker duplicate; and (2) n8n_worker_concurrency
+    # != -1, where the module sets the name itself in env.worker
+    # (local.n8n_env_worker in n8n.tf; chart 2.0.0 removed
+    # executions.concurrency.productionLimit), so a caller entry would either
+    # be shadowed on workers or give mains a different value; and (2) n8n_worker_concurrency
     # set, where the chart fails the render whenever queueMode.workerConcurrency
     # and a caller-supplied N8N_CONCURRENCY_PRODUCTION_LIMIT are both present
     # (_helpers.tpl's worker-concurrency validation walks n8n.userEnv, not
@@ -1030,6 +1029,13 @@ locals {
   # caller cannot bring the warning back either.
   n8n_deprecated_env_names = [
     "N8N_AVAILABLE_BINARY_DATA_MODES",
+    # Retired with chart 2.0.0 and n8n 3.0. n8n 3.0 always runs manual
+    # executions on workers in queue mode and logs a warning while
+    # OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS is set; it no longer reads
+    # N8N_NATIVE_PYTHON_RUNNER (the runner image decides). Both were reserved
+    # as chart-computed names before, so rejecting them here is not new.
+    "OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS",
+    "N8N_NATIVE_PYTHON_RUNNER",
     # AWS-only so far. Superseded by N8N_WEBHOOK_URL in n8n 2.30.0. The
     # exception: n8n.tf still emits it when the image is not
     # known to be 2.30.0 or newer (local.n8n_needs_legacy_webhook_url_env),
@@ -1097,7 +1103,7 @@ locals {
   )
 
   # The chart's values.yaml default for redis.worker.timeout, in seconds, as of
-  # the pinned n8n_chart_version (2.0.0-rc.1). Used only by n8n.tf's
+  # the pinned n8n_chart_version (2.0.0). Used only by n8n.tf's
   # graceful_shutdown_fits_grace_period check, for callers who leave
   # n8n_graceful_shutdown_timeout null. tests/scripts/check-main-chart.sh
   # renders the real chart and fails if its default drifts from 30, so update

@@ -41,7 +41,7 @@ tags = {
 # section of the root README first, including the durability trade-off (the
 # bucket has no backups and no versioning) and the S3 lifecycle constraint.
 # n8n_execution_data_storage_mode = "s3"
-# n8n_image_tag                   = "2.27.4"
+# n8n_image_tag                   = "3.4.1"
 
 # Minimum (and default) replica count for n8n main pods. Leave commented to
 # use this example's default of 6 (tuned for the ~50-60M executions/day

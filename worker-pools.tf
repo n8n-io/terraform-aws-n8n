@@ -166,6 +166,10 @@ locals {
 # pinned to a pool quietly runs on the default queue. Mocked plan-time tests
 # cannot see any of that, and neither can a real plan; only counting the
 # rendered Deployments after apply can (tests/scripts/verify-worker-pools.sh).
+# Chart 2.0.0 is stricter: its values.schema.json sets additionalProperties:
+# false on queueMode, so a chart 2.x build without the feature fails the Helm
+# install on the key instead. That is loud but only at apply, so the plan-time
+# precondition below stays useful there too.
 #
 # The chart pairing is a hard stop, enforced as a precondition on
 # helm_release.n8n (n8n.tf) because it is a property of that resource and

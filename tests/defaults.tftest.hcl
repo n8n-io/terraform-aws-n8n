@@ -8552,14 +8552,14 @@ run "image_tag_accepts_concrete_version" {
   # kubernetes_namespace, which is "(known after apply)"), so the merge()
   # wiring of image.tag into the Helm values cannot be verified here.
   # To verify end-to-end: run `terraform plan` from examples/small/ with
-  # n8n_image_tag = "2.27.4" and confirm `image.tag` appears in the
+  # n8n_image_tag = "3.4.1" and confirm `image.tag` appears in the
   # helm_release.n8n plan output.
   variables {
-    n8n_image_tag = "2.27.4"
+    n8n_image_tag = "3.4.1"
   }
 
   assert {
-    condition     = var.n8n_image_tag == "2.27.4"
+    condition     = var.n8n_image_tag == "3.4.1"
     error_message = "n8n_image_tag should accept a concrete version string."
   }
 }
@@ -8633,8 +8633,8 @@ run "image_repository_accepts_ecr_reference" {
   # custom-image check blocks are all satisfied by, so it must plan clean.
   variables {
     n8n_image_repository      = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n"
-    n8n_image_tag             = "2.27.4-mypackages"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1-mypackages"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -8648,8 +8648,8 @@ run "image_repository_accepts_registry_port" {
 
   variables {
     n8n_image_repository      = "registry.internal:5000/n8n/n8n"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -8712,8 +8712,8 @@ run "image_repository_accepts_255_character_path_behind_a_registry" {
 
   variables {
     n8n_image_repository      = "registry.example.com/${join("", [for _ in range(255) : "a"])}"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 }
 
@@ -8732,8 +8732,8 @@ run "image_repository_accepts_247_character_bare_name" {
 
   variables {
     n8n_image_repository      = join("", [for _ in range(247) : "a"])
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 }
 
@@ -8755,8 +8755,8 @@ run "image_repository_accepts_255_character_path_with_underscore_first_component
 
   variables {
     n8n_image_repository      = "a_b.c/${join("", [for _ in range(249) : "a"])}"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 }
 
@@ -9033,8 +9033,8 @@ run "image_repository_accepts_uppercase_registry_host" {
 
   variables {
     n8n_image_repository      = "MyRegistry.example.com/n8n"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -9051,8 +9051,8 @@ run "image_repository_accepts_docker_hub_short_form" {
 
   variables {
     n8n_image_repository      = "n8nio/n8n"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -9071,8 +9071,8 @@ run "image_repository_accepts_doubled_separators" {
 
   variables {
     n8n_image_repository      = "myregistry.example.com/my--repo__v2"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -9120,8 +9120,8 @@ run "image_repository_accepts_punycode_host" {
 
   variables {
     n8n_image_repository      = "xn--bcher-kva.example.com/n8n"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -9140,8 +9140,8 @@ run "image_repository_accepts_uppercase_single_label_host" {
 
   variables {
     n8n_image_repository      = "N8NIO/n8n"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -9168,8 +9168,8 @@ run "image_repository_accepts_bracketed_ipv6_host" {
 
   variables {
     n8n_image_repository      = "[2001:db8::1]:5000/n8n"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -9219,8 +9219,8 @@ run "image_repository_accepts_what_docker_accepts_in_brackets" {
 
   variables {
     n8n_image_repository      = "[::::]:5000/n8n"
-    n8n_image_tag             = "2.27.4"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
@@ -9248,12 +9248,12 @@ run "task_runner_image_tag_accepts_concrete_version" {
 
   variables {
     n8n_image_repository      = "myregistry.example.com/n8n"
-    n8n_image_tag             = "2.27.4-mypackages"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1-mypackages"
+    n8n_task_runner_image_tag = "3.4.1"
   }
 
   assert {
-    condition     = var.n8n_task_runner_image_tag == "2.27.4"
+    condition     = var.n8n_task_runner_image_tag == "3.4.1"
     error_message = "n8n_task_runner_image_tag should accept the underlying n8n version when the app image tag is custom."
   }
 }
@@ -9463,7 +9463,7 @@ run "custom_image_without_task_runner_tag_warns" {
 
   variables {
     n8n_image_repository = "myregistry.example.com/n8n"
-    n8n_image_tag        = "2.27.4-mypackages"
+    n8n_image_tag        = "3.4.1-mypackages"
   }
 
   expect_failures = [check.custom_image_tag_needs_a_task_runner_tag]
@@ -9512,7 +9512,7 @@ run "custom_image_and_runner_repository_without_runner_tag_warns_once" {
 
   variables {
     n8n_image_repository             = "myregistry.example.com/n8n"
-    n8n_image_tag                    = "2.27.4-mypackages"
+    n8n_image_tag                    = "3.4.1-mypackages"
     n8n_task_runner_image_repository = "myregistry.example.com/runners"
   }
 
@@ -9541,7 +9541,7 @@ run "chart_repository_with_version_pin_does_not_warn" {
   command = plan
 
   variables {
-    n8n_image_tag = "2.27.4"
+    n8n_image_tag = "3.4.1"
   }
 
   assert {
@@ -9569,8 +9569,8 @@ run "custom_extensions_path_accepts_absolute_path" {
 
   variables {
     n8n_image_repository       = "myregistry.example.com/n8n"
-    n8n_image_tag              = "2.27.4-mypackages"
-    n8n_task_runner_image_tag  = "2.27.4"
+    n8n_image_tag              = "3.4.1-mypackages"
+    n8n_task_runner_image_tag  = "3.4.1"
     n8n_custom_extensions_path = "/opt/n8n-nodes"
   }
 
@@ -9665,8 +9665,8 @@ run "custom_extensions_path_accepts_a_dotfile_component" {
 
   variables {
     n8n_image_repository       = "myregistry.example.com/n8n"
-    n8n_image_tag              = "2.27.4-mypackages"
-    n8n_task_runner_image_tag  = "2.27.4"
+    n8n_image_tag              = "3.4.1-mypackages"
+    n8n_task_runner_image_tag  = "3.4.1"
     n8n_custom_extensions_path = "/opt/.n8n-nodes"
   }
 
@@ -9724,8 +9724,8 @@ run "image_pull_secrets_move_the_account_to_the_module" {
 
   variables {
     n8n_image_repository      = "myregistry.example.com/n8n"
-    n8n_image_tag             = "2.27.4-mypackages"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1-mypackages"
+    n8n_task_runner_image_tag = "3.4.1"
     n8n_image_pull_secrets    = ["registry-creds", "fallback-registry-creds"]
   }
 
@@ -9788,8 +9788,8 @@ run "image_pull_secrets_accept_a_boundary_label" {
 
   variables {
     n8n_image_repository      = "myregistry.example.com/n8n"
-    n8n_image_tag             = "2.27.4-mypackages"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1-mypackages"
+    n8n_task_runner_image_tag = "3.4.1"
     # Exactly 63 characters: the Kubernetes per-label limit itself, which
     # must still be accepted (only 64+ is rejected).
     n8n_image_pull_secrets = ["a${join("", [for i in range(62) : "a"])}"]
@@ -9857,8 +9857,8 @@ run "the_module_service_account_does_not_reuse_the_charts_name" {
 
   variables {
     n8n_image_repository      = "myregistry.example.com/n8n"
-    n8n_image_tag             = "2.27.4-mypackages"
-    n8n_task_runner_image_tag = "2.27.4"
+    n8n_image_tag             = "3.4.1-mypackages"
+    n8n_task_runner_image_tag = "3.4.1"
     n8n_image_pull_secrets    = ["registry-creds"]
   }
 
@@ -10559,8 +10559,8 @@ run "autoscaling_defaults_fit_the_default_node_group" {
   command = plan
 
   assert {
-    condition     = var.n8n_chart_version == "2.0.0-rc.1" && local.n8n_peak_cpu_request_millis == 14200
-    error_message = "Upstream chart 2.0.0-rc.1 must count runners only on workers: 14200m at default ceilings."
+    condition     = var.n8n_chart_version == "2.0.0" && local.n8n_peak_cpu_request_millis == 14200
+    error_message = "Upstream chart 2.0.0 must count runners only on workers: 14200m at default ceilings."
   }
 
   # No expect_failures: a warning from the capacity check would fail this run,
@@ -11026,7 +11026,7 @@ run "execution_data_storage_mode_accepts_s3" {
     n8n_execution_data_storage_mode = "s3"
     # Pinned at the floor the feature requires so the version check in n8n.tf
     # stays quiet for this run.
-    n8n_image_tag = "2.27.4"
+    n8n_image_tag = "3.4.1"
   }
 
   assert {
@@ -11070,7 +11070,10 @@ run "execution_data_s3_with_pre_2_27_image_tag_triggers_check_warning" {
     n8n_image_tag                   = "2.26.9"
   }
 
-  expect_failures = [check.execution_data_s3_requires_n8n_2_27]
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [check.execution_data_s3_requires_n8n_2_27, helm_release.n8n]
 }
 
 # The chart-default case most callers hit: s3 mode with n8n_image_tag left at
@@ -11260,6 +11263,128 @@ run "extra_env_rejects_concurrency_production_limit_name_when_limit_set" {
 # chart's worker-concurrency validation treats the same as
 # queueMode.workerConcurrency above -- it walks n8n.userEnv as a whole, not
 # just the default worker's own entry.
+# ── Chart 2.0.0: production limit in env.worker ─────────────────────────────
+# Chart 2.0.0 removed executions.concurrency.productionLimit, so the module
+# sends n8n_execution_concurrency_limit as N8N_CONCURRENCY_PRODUCTION_LIMIT in
+# env.worker, and only when it is not -1 (n8n's own default).
+run "execution_concurrency_limit_default_sends_nothing_to_env_worker" {
+  command = plan
+
+  assert {
+    condition     = !contains(keys(local.n8n_env_worker), "N8N_CONCURRENCY_PRODUCTION_LIMIT")
+    error_message = "At the default of -1, env.worker must not carry N8N_CONCURRENCY_PRODUCTION_LIMIT."
+  }
+}
+
+run "execution_concurrency_limit_reaches_env_worker" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_worker_extra_env            = [{ name = "N8N_DEFAULT_LOCALE", value = "de" }]
+  }
+
+  assert {
+    condition = (
+      local.n8n_env_worker["N8N_CONCURRENCY_PRODUCTION_LIMIT"] == "50" &&
+      local.n8n_env_worker["N8N_DEFAULT_LOCALE"] == "de"
+    )
+    error_message = "n8n_execution_concurrency_limit must reach env.worker as N8N_CONCURRENCY_PRODUCTION_LIMIT, beside n8n_worker_extra_env."
+  }
+
+  assert {
+    condition     = !contains(keys(local.n8n_env_shared), "N8N_CONCURRENCY_PRODUCTION_LIMIT")
+    error_message = "The production limit belongs in env.worker only, as chart 2.0.0 asks for queue mode."
+  }
+}
+
+run "worker_extra_env_rejects_concurrency_production_limit_name_when_limit_set" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_worker_extra_env            = [{ name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "20" }]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
+# ── Chart 2.0.0: task timeout in env.taskRunner ─────────────────────────────
+# n8n 3.0 lowered the task timeout default to 60 seconds, and the runner
+# applies it too. env.shared does not reach the runner sidecar, so the module
+# pins the same value in env.taskRunner.
+run "task_runner_timeout_reaches_the_runner_sidecar" {
+  command = plan
+
+  assert {
+    condition = (
+      local.n8n_env_task_runner["N8N_RUNNERS_TASK_TIMEOUT"] == "300" &&
+      local.n8n_env_shared["N8N_RUNNERS_TASK_TIMEOUT"] == "300"
+    )
+    error_message = "N8N_RUNNERS_TASK_TIMEOUT must be pinned in both env.shared and env.taskRunner."
+  }
+}
+
+run "task_runner_timeout_override_reaches_the_runner_sidecar" {
+  command = plan
+
+  variables {
+    n8n_task_runner_timeout = 900
+  }
+
+  assert {
+    condition     = local.n8n_env_task_runner["N8N_RUNNERS_TASK_TIMEOUT"] == "900"
+    error_message = "n8n_task_runner_timeout must reach env.taskRunner."
+  }
+}
+
+# ── Chart 2.0.0: deprecated Python runner toggle ────────────────────────────
+run "task_runner_python_enabled_false_is_rejected" {
+  command = plan
+
+  variables {
+    n8n_task_runner_python_enabled = false
+  }
+
+  expect_failures = [var.n8n_task_runner_python_enabled]
+}
+
+# ── Chart 2.0.0 / n8n 3.0: retired names stay rejected ──────────────────────
+# Both were reserved as chart-computed names on chart 2.0.0-rc.1. Chart 2.0.0
+# no longer sets them and n8n 3.0 no longer uses them, so they move to the
+# deprecated list, which rejects them with its own message.
+run "extra_env_rejects_offload_manual_executions_as_deprecated" {
+  command = plan
+
+  variables {
+    n8n_extra_env = [{ name = "OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS", value = "true" }]
+  }
+
+  expect_failures = [var.n8n_extra_env]
+}
+
+run "worker_extra_env_rejects_native_python_runner_as_deprecated" {
+  command = plan
+
+  variables {
+    n8n_worker_extra_env = [{ name = "N8N_NATIVE_PYTHON_RUNNER", value = "true" }]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
+run "retired_names_are_deprecated_not_managed" {
+  command = plan
+
+  assert {
+    condition = (
+      length(setintersection(local.n8n_deprecated_env_names, ["OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS", "N8N_NATIVE_PYTHON_RUNNER"])) == 2 &&
+      length(setintersection(local.n8n_managed_env_names, ["OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS", "N8N_NATIVE_PYTHON_RUNNER"])) == 0
+    )
+    error_message = "OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS and N8N_NATIVE_PYTHON_RUNNER must be in the deprecated list, not the managed list."
+  }
+}
+
 run "extra_env_rejects_concurrency_production_limit_name_when_pool_concurrency_set" {
   command = plan
 
@@ -11532,6 +11657,68 @@ run "chart_version_rejects_a_1_x_prerelease" {
   }
 
   expect_failures = [var.n8n_chart_version]
+}
+
+# The 2.0.0 release candidates do not render the module's 2.0.0 values
+# correctly (rc.1 requires serviceAccount.awsRoleArn; both run an n8n 2.x
+# appVersion), so the old default pin fails at plan, not at Helm.
+run "chart_version_rejects_the_2_0_0_release_candidates" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-rc.1"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+run "chart_version_rejects_2_0_0_rc_2" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-rc.2"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+# Chart 2.x configures task runners for n8n 3.x; an n8n 2.x main stops at
+# startup with a missing runner token, so a readable 2.x pin fails the plan.
+run "image_tag_rejects_n8n_2_x_on_chart_2_x" {
+  command = plan
+
+  variables {
+    n8n_image_tag = "2.44.5"
+  }
+
+  expect_failures = [helm_release.n8n]
+}
+
+run "image_tag_accepts_n8n_3_x_on_chart_2_x" {
+  command = plan
+
+  variables {
+    n8n_image_tag = "3.4.2"
+  }
+
+  assert {
+    condition     = local.n8n_image_version_core[0] == "3"
+    error_message = "An n8n 3.x pin must pass the image-version precondition."
+  }
+}
+
+# A custom image's tag carries no version, so the runner tag decides, as it
+# does for the legacy WEBHOOK_URL logic.
+run "image_tag_rejects_a_custom_image_on_an_n8n_2_x_runner_tag" {
+  command = plan
+
+  variables {
+    n8n_image_repository      = "registry.example.com/n8n"
+    n8n_image_tag             = "mypackages"
+    n8n_task_runner_image_tag = "2.44.5"
+  }
+
+  expect_failures = [helm_release.n8n]
 }
 
 run "chart_version_rejects_a_range" {
@@ -13430,7 +13617,7 @@ run "db_postgresdb_ssl_enabled_leaves_env_shared_on_any_chart_2_x" {
 
   variables {
     n8n_chart_repository                  = "oci://registry.example.com/charts"
-    n8n_chart_version                     = "2.0.0-rc.1"
+    n8n_chart_version                     = "2.1.0-rc.1"
     db_postgresdb_ssl_reject_unauthorized = true
     db_postgresdb_ssl_ca_pem              = "-----BEGIN CERTIFICATE-----\nMIIFake\n-----END CERTIFICATE-----\n"
   }
@@ -14779,10 +14966,11 @@ run "worker_pools_accept_a_conventional_extra_env_name" {
 }
 
 # ── Worker pools need a chart and an n8n that ship them ──────────────────────
-# The failure both checks catch is silent everywhere else. A chart without
+# The failure both checks catch is silent everywhere else. A 1.x chart without
 # queueMode.workerGroups has no additionalProperties: false on queueMode, so
 # Helm accepts the key, renders nothing for it, and the release applies clean
-# with N8N_WORKER_POOLS_ENABLED on and no pool behind it. The mocked helm
+# with N8N_WORKER_POOLS_ENABLED on and no pool behind it. A 2.x chart without
+# it fails the install on the key, which is loud but only at apply. The mocked helm
 # provider accepts any values at all, so the plan-time suite can only test that
 # the guard fires; whether pools actually rendered is what
 # tests/scripts/verify-worker-pools.sh counts after a live apply.
@@ -14794,9 +14982,9 @@ run "worker_pools_fail_the_plan_when_the_default_chart_predates_them" {
 
   variables {
     db_instance_class = "db.m6g.2xlarge"
-    # No n8n_chart_version: the module default is 2.0.0-rc.1, a prerelease
-    # the guard's "-rc." exclusion does not count, so it never passes
-    # either.
+    # No n8n_chart_version: the module default is 2.0.0, a numbered release
+    # that does not carry queueMode.workerGroups and that
+    # n8n_worker_pools_chart_verified does not attest.
     n8n_worker_pools = [{ name = "gpu" }]
   }
 
@@ -14868,15 +15056,16 @@ run "worker_pools_accept_a_chart_2_x_preview" {
 }
 
 # An upstream release candidate is cut from main, which does not carry the
-# feature at all: 2.0.0-rc.1's values.yaml has no queueMode.workerGroups.
-# Only a "preview." prerelease tag is exempt automatically, so an "-rc.N"
-# tag must still fail the guard regardless of major version.
+# feature at all: neither 2.0.0-rc.1's nor 2.0.0's values.yaml has
+# queueMode.workerGroups. Only a "preview." prerelease tag is exempt
+# automatically, so an "-rc.N" tag must still fail the guard regardless of
+# major version. 2.1.0-rc.1 because n8n_chart_version itself rejects 2.0.0-rc.N.
 run "worker_pools_reject_a_chart_2_x_release_candidate" {
   command = plan
 
   variables {
     db_instance_class = "db.m6g.2xlarge"
-    n8n_chart_version = "2.0.0-rc.1"
+    n8n_chart_version = "2.1.0-rc.1"
     n8n_worker_pools  = [{ name = "gpu" }]
   }
 
@@ -14943,11 +15132,19 @@ run "worker_pools_warn_when_the_pinned_n8n_image_predates_them" {
     n8n_worker_pools  = [{ name = "gpu" }]
   }
 
-  expect_failures = [check.worker_pools_require_n8n_2_39]
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [check.worker_pools_require_n8n_2_39, helm_release.n8n]
 }
 
 run "worker_pools_accept_the_first_n8n_release_that_ships_them" {
   command = plan
+
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
 
   variables {
     db_instance_class = "db.m6g.2xlarge"
@@ -15068,6 +15265,11 @@ run "legacy_webhook_url_omitted_for_chart_default_image" {
 run "legacy_webhook_url_omitted_from_2_30_0" {
   command = plan
 
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
+
   variables {
     n8n_image_tag = "2.30.0"
   }
@@ -15080,6 +15282,11 @@ run "legacy_webhook_url_omitted_from_2_30_0" {
 
 run "legacy_webhook_url_emitted_before_2_30_0" {
   command = plan
+
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
 
   variables {
     n8n_image_tag = "2.29.8"
@@ -15102,6 +15309,11 @@ run "legacy_webhook_url_emitted_before_2_30_0" {
 run "legacy_webhook_url_emitted_for_n8n_1_x" {
   command = plan
 
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
+
   variables {
     n8n_image_tag = "1.123.4"
   }
@@ -15114,6 +15326,11 @@ run "legacy_webhook_url_emitted_for_n8n_1_x" {
 
 run "legacy_webhook_url_follows_n8n_webhook_url" {
   command = plan
+
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
 
   variables {
     n8n_image_tag   = "2.29.8"
@@ -15137,6 +15354,11 @@ run "legacy_webhook_url_follows_n8n_webhook_url" {
 run "legacy_webhook_url_uses_runner_tag_for_custom_image_tag" {
   command = plan
 
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
+
   variables {
     n8n_image_repository      = "registry.example.com/n8n"
     n8n_image_tag             = "mypackages"
@@ -15155,6 +15377,11 @@ run "legacy_webhook_url_uses_runner_tag_for_custom_image_tag" {
 # runner tag, since an unreadable version would also emit WEBHOOK_URL.
 run "legacy_webhook_url_ignores_tag_without_a_numeric_patch" {
   command = plan
+
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
 
   variables {
     n8n_image_repository      = "registry.example.com/n8n"
@@ -15198,6 +15425,11 @@ run "legacy_webhook_url_ignores_runner_tag_without_a_numeric_patch" {
 # parses, and the image tag's own version wins over an older runner tag.
 run "legacy_webhook_url_omitted_for_suffixed_versioned_tag" {
   command = plan
+
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
 
   variables {
     n8n_image_repository      = "registry.example.com/n8n"
@@ -15244,6 +15476,11 @@ run "legacy_webhook_url_ignores_runner_tag_without_a_custom_image" {
 
 run "legacy_webhook_url_uses_current_runner_tag_for_custom_image_tag" {
   command = plan
+
+  # This pins an n8n version below 3.0, which chart 2.x cannot run, so the
+  # image-version precondition on helm_release.n8n fails the plan as well.
+  # The asserts and checks here still pin the version logic itself.
+  expect_failures = [helm_release.n8n]
 
   variables {
     n8n_image_repository      = "registry.example.com/n8n"
