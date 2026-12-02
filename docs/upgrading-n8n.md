@@ -472,6 +472,16 @@ would stay in `CreateContainerConfigError`. If you use
 `n8n_encryption_key_secret_ref`, keep those three keys in your own Secret
 for the same reason until you no longer need to roll back to chart `1.x`.
 
+**Task runner token Secret.** Chart `2.0` no longer accepts the runner token
+as a value, so the module now writes it to its own Secret,
+`n8n-task-runner-token` (key `N8N_RUNNERS_AUTH_TOKEN`), and points
+`taskRunners.authToken.existingSecret` at it. Terraform creates that Secret
+before the Helm upgrade. The token itself does not change, because
+`random_password.task_runner_token` stays in state. The chart `1.x` Secret
+`n8n-task-runners` is removed when the release upgrades. If anything outside
+the module read the token from `n8n-task-runners`, point it at
+`n8n-task-runner-token` before you upgrade.
+
 **URL change.** Before this upgrade, the module set n8n's public editor and
 webhook URLs as literal `N8N_EDITOR_BASE_URL` / `WEBHOOK_URL` env entries.
 Chart `2.0` instead takes them as first-class `editor.url` / `webhook.url`
