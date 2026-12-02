@@ -17,6 +17,12 @@ mock_provider "aws" {
 
 mock_provider "kubernetes" {}
 mock_provider "helm" {}
+
+# Mocked like the providers above, so the module's random and time resources
+# need no real provider either.
+mock_provider "random" {}
+mock_provider "time" {}
+
 mock_provider "cloudflare" {}
 
 variables {

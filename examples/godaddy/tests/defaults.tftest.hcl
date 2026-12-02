@@ -17,6 +17,12 @@ mock_provider "aws" {
 
 mock_provider "kubernetes" {}
 mock_provider "helm" {}
+
+# Mocked like the providers above, so the module's random and time resources
+# need no real provider either.
+mock_provider "random" {}
+mock_provider "time" {}
+
 # mock_provider does not support hyphenated provider names (godaddy-dns). Set
 # GODADDY_API_KEY and GODADDY_API_SECRET to any non-empty value before running
 # terraform test locally — no real API calls are made.
