@@ -179,7 +179,9 @@ this project adheres to the stability contract in
     `docs/upgrading-n8n.md#moving-from-chart-1160-to-200` for the full
     upgrade notes and the rollback procedure. **`terraform plan` now fails
     when `n8n_image_tag` pins an n8n version below 3.0** (or, for a custom
-    image, when `n8n_task_runner_image_tag` does): chart `2.0.0` sets up task
+    image whose `n8n_image_tag` carries no version, when
+    `n8n_task_runner_image_tag` does; an unset `n8n_image_tag` is never
+    checked, because the chart's own n8n 3.x version applies): chart `2.0.0` sets up task
     runners for n8n 3.x, and an n8n 2.x main stops with a missing-token
     error. Callers pinning an n8n 2.x tag must move to an n8n 3.x tag or
     leave it unset. The chart

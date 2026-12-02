@@ -42,9 +42,10 @@ tags = {
 # section of the root README first, including the durability trade-off (the
 # bucket has no backups and no versioning) and the S3 lifecycle constraint.
 # n8n_execution_data_storage_mode = "s3"
-# The module requires n8n 3.x (chart 2.x), so a tag below 3.0 fails the plan.
-# Setting this on a running n8n 2.x install upgrades it to n8n 3.x, which is
-# one-way: a rollback needs a database restore. See docs/upgrading-n8n.md.
+# n8n_image_tag: the module requires n8n 3.x (chart 2.x), so a tag below 3.0
+# fails the plan. Setting n8n_image_tag on a running n8n 2.x install upgrades
+# it to n8n 3.x, which is one-way: a rollback needs a database restore. See
+# docs/upgrading-n8n.md.
 # n8n_image_tag                   = "3.4.1"
 
 # Minimum (and default) replica count for n8n main pods. Leave commented to

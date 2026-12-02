@@ -439,13 +439,17 @@ What n8n 3.0 changes, and what the module does about it:
 longer sets `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS`. n8n 3.x expects that
 setup. n8n 2.x then tries to start a task runner on main and stops with a
 missing-token error, so the main pods never become ready. `terraform plan`
-therefore fails when `n8n_image_tag` (or, for a custom image,
-`n8n_task_runner_image_tag`) reads as a version below 3.0. Leave
+therefore fails when `n8n_image_tag` reads as a version below 3.0, or, for
+a custom image whose `n8n_image_tag` carries no version, when
+`n8n_task_runner_image_tag` does. An unset `n8n_image_tag` is never
+checked: the chart's own n8n 3.x version applies. Leave
 `n8n_image_tag` unset, or set it to an n8n 3.x version, and do not split the
 chart upgrade from the n8n upgrade. The failure follows from the chart
-templates and n8n 2.44.5's source; it was not reproduced live. The live upgrade and
-rollback test for this pull request ran on chart `2.0.0-rc.1` with n8n 2.x,
-not on `2.0.0`.
+templates and n8n 2.44.5's source; it was not reproduced live. The upgrade
+itself, from chart `1.16.0` with n8n `2.43.5` to chart `2.0.0` with n8n
+`3.4.1`, was tested live and passed: an existing credential still decrypted
+and existing workflows ran. A Helm rollback was tested only on
+`2.0.0-rc.1` with n8n 2.x, before any n8n 3.x pod had started.
 
 **Every n8n pod rolls once**, the same as any chart version bump: the
 chart's `helm.sh/chart` label and the rendered env shape both change, so

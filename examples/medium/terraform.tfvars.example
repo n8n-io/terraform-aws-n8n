@@ -46,9 +46,10 @@ tags = {
 # license carrying feat:multipleMainInstances). Set to 1 to run single-main
 # in plain queue mode instead, which only needs a Business-tier license.
 # n8n_main_hpa_min_replicas = 1
-# The module requires n8n 3.x (chart 2.x), so a tag below 3.0 fails the plan.
-# Setting this on a running n8n 2.x install upgrades it to n8n 3.x, which is
-# one-way: a rollback needs a database restore. See docs/upgrading-n8n.md.
+# n8n_image_tag: the module requires n8n 3.x (chart 2.x), so a tag below 3.0
+# fails the plan. Setting n8n_image_tag on a running n8n 2.x install upgrades
+# it to n8n 3.x, which is one-way: a rollback needs a database restore. See
+# docs/upgrading-n8n.md.
 # n8n_image_tag                   = "3.4.1"
 
 # Egress through a TLS-inspecting proxy. See docs/tls-proxy.md. Reaches the

@@ -284,17 +284,21 @@ Verified against the published `2.0.0`:
   webhook-processor HPA, so the one from `scaling.tf` is the only one.
 - The plan-time suites for the module root and every example.
 
-Verified only against `2.0.0-rc.1` (n8n `2.44.5`), not yet against `2.0.0`
-(n8n 3.x): the live deploy of `examples/small`, its smoke test, and the
-in-place upgrade from module `0.6.0` / chart `1.16.0` with a Helm rollback.
+Verified live on `examples/small` against `2.0.0` (n8n `3.4.1`): a greenfield
+install, and an in-place upgrade from the `0.6.0` line (chart `1.16.0`, n8n
+`2.43.5`). Both passed the smoke test, with a second plan showing no changes.
+The upgrade kept an existing credential decryptable, ran 91 database
+migrations without errors, and showed no `CreateContainerConfigError` during
+the rollout. A Helm rollback was tested only on `2.0.0-rc.1` with n8n 2.x.
 n8n 3.0 changes the database on first start and n8n 2.x cannot run against
 it, so a rollback across that boundary needs a database restore; see
 [Upgrading n8n](./upgrading-n8n.md#moving-from-chart-1160-to-200).
 
 **Still open after this pin:**
 
-- A live deploy and upgrade test on chart `2.0.0` with n8n 3.x, including
-  `tests/scripts/smoke-test.sh`, before a release is cut from this pin.
+- The startup license race: on a greenfield install, a webhook processor and
+  a worker can each crash once at first start (`Could not activate license`)
+  before main has activated the license, then recover.
 - Re-running the `examples/medium`/`examples/large` benchmarks. The current
   numbers are from a pre-release chart 2.0 build on n8n 2.x.
 - Worker pools: `queueMode.workerGroups` is not in `2.0.0` either. It lives

@@ -933,7 +933,8 @@ if os.environ["RUN_JS"] == "true":
 if os.environ["RUN_PY"] == "true":
     # language "python" runs on the native Python runner on n8n 2.x and
     # 3.x (Pyodide was removed in 2.0). Verified live on n8n 2.40.5 (chart
-    # 1.13.0) and on n8n 3.4.1 (chart 2.0.0).
+    # 1.13.0) and on n8n 3.4.1 (chart 2.0.0), in the live re-check of
+    # PR #206 at efaf527.
     nodes.append({"id": "a1b2c3d4-0004-0004-0004-000000000004", "name": "Python Code",
         "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [850, 300],
         "parameters": {"language": "python",

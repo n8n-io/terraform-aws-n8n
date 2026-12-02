@@ -1403,11 +1403,13 @@ resource "helm_release" "n8n" {
     # so the release never becomes ready. n8n_chart_version already requires
     # chart major 2, so this applies to every accepted chart. Only a readable
     # version is checked (local.n8n_image_version_core: n8n_image_tag, or
-    # the runner tag for a custom image); a null tag uses the chart's own
-    # appVersion, and a tag with no version cannot be judged.
+    # the runner tag only for a custom image whose own tag carries no
+    # version); a null n8n_image_tag is never checked, because the chart's
+    # own n8n 3.x appVersion applies, and a tag with no version cannot be
+    # judged.
     precondition {
       condition     = local.n8n_image_version_core == null ? true : tonumber(local.n8n_image_version_core[0]) >= 3
-      error_message = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. Upgrading from n8n 2.x is one-way; see docs/upgrading-n8n.md."
+      error_message = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image whose tag carries no version), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. Upgrading from n8n 2.x is one-way; see docs/upgrading-n8n.md."
     }
   }
 
