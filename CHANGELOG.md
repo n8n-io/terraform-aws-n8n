@@ -36,6 +36,18 @@ this project adheres to the stability contract in
 ### Changed
 
 - The module is now maintained by the n8n Enterprise Deployments team.
+
+- The values `helm_release.n8n` sends to Helm are now built in
+  `local.n8n_helm_values` (`n8n.tf`) rather than inline. The rendered values
+  are unchanged. CI's new `helm-render` job runs
+  `tests/scripts/check-helm-render.sh`, which renders them with
+  `helm template` against the pinned chart: for twelve input combinations of
+  the module itself (`tests/helm-render.tftest.hcl`; a thirteenth, worker
+  pools, is skipped until its preview chart is published), and for
+  `examples/small` and `examples/medium` as real callers. Chart 2.0's strict
+  values schema means a retired or misspelt key now fails here instead of at
+  apply.
+
 - **Breaking: this module's Helm values now target the n8n chart's 2.0
   input schema** (env as per-component maps,
   [n8n-io/n8n-hosting#250](https://github.com/n8n-io/n8n-hosting/pull/250);
