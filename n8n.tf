@@ -212,8 +212,8 @@ locals {
   # With no readable version, the image counts as current only when
   # n8n_image_tag is null on the default chart repository: the chart's own
   # appVersion then applies, which for any pinned chart 2.x (n8n_chart_version
-  # requires major 2 or higher) is a concrete n8n 2.x release comfortably
-  # above 2.30.0 (chart 2.0.0's is 3.4.1). A floating tag proves
+  # requires major 2 or higher) is a concrete n8n release comfortably above
+  # 2.30.0 (chart 2.0.0's is n8n 3.4.1). A floating tag proves
   # nothing: the chart pulls with IfNotPresent, so `stable` or `latest` can
   # run an older image a node cached earlier. A custom n8n_chart_repository's
   # appVersion cannot be verified. An n8n_image_repository override with a
@@ -752,6 +752,29 @@ locals {
   n8n_env_task_runner = { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) }
 }
 
+locals {
+  # helm_release.n8n's hpa value, a local so tests/scripts/check-main-chart.sh
+  # can render exactly what the module sends (helm_release.values is unknown
+  # under plan mocks).
+  n8n_hpa_values = {
+    main = {
+      enabled                        = true
+      minReplicas                    = var.n8n_main_hpa_min_replicas
+      maxReplicas                    = local.n8n_main_hpa_effective_max_replicas
+      targetCPUUtilizationPercentage = var.n8n_main_hpa_cpu_threshold
+    }
+    # Off: scaling.tf owns the webhook-processor HPA, under the same name
+    # the chart would use (n8n-webhook-processor). Chart 2.0.0 renders this
+    # HPA whenever it is enabled and KEDA does not scale webhook
+    # processors, where earlier charts skipped it under keda.enabled, so
+    # leaving it on would make the chart and Terraform create the same
+    # object and fail the apply.
+    webhookProcessor = {
+      enabled = false
+    }
+  }
+}
+
 # ── Helm release ──────────────────────────────────────────────────────────────
 
 resource "helm_release" "n8n" {
@@ -1033,23 +1056,8 @@ resource "helm_release" "n8n" {
       port = 5678
     }
 
-    hpa = {
-      main = {
-        enabled                        = true
-        minReplicas                    = var.n8n_main_hpa_min_replicas
-        maxReplicas                    = local.n8n_main_hpa_effective_max_replicas
-        targetCPUUtilizationPercentage = var.n8n_main_hpa_cpu_threshold
-      }
-      # Off: scaling.tf owns the webhook-processor HPA, under the same name
-      # the chart would use (n8n-webhook-processor). Chart 2.0.0 renders this
-      # HPA whenever it is enabled and KEDA does not scale webhook
-      # processors, where earlier charts skipped it under keda.enabled, so
-      # leaving it on would make the chart and Terraform create the same
-      # object and fail the apply.
-      webhookProcessor = {
-        enabled = false
-      }
-    }
+    # See local.n8n_hpa_values above.
+    hpa = local.n8n_hpa_values
 
     # ── KEDA: queue-depth autoscaling for workers ─────────────────────────────
     # Scales workers based on Redis queue depth rather than CPU — workers appear

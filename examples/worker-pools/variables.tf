@@ -96,7 +96,7 @@ variable "n8n_image_pull_secrets" {
 }
 
 variable "n8n_image_tag" {
-  description = "n8n application image tag to deploy (e.g. \"3.4.1\"). Leave null to use the selected Helm chart's default. This example requires a preview or verified custom chart, whose image default can differ from the module's pinned release. Inspect and pin the running application version before upgrading the chart; see the [upgrade guide](../../docs/upgrading-n8n.md)."
+  description = "n8n application image tag to deploy (e.g. \"3.4.1\"). Leave null to use the selected Helm chart's default. This example requires a preview or verified custom chart, whose image default can differ from the module's pinned release. Chart 2.x needs n8n 3.x, so the module rejects a tag below 3.0 at plan; moving an existing n8n 2.x install to 3.x is one-way and a rollback needs a database restore. See the [upgrade guide](../../docs/upgrading-n8n.md#moving-from-chart-1160-to-200)."
   type        = string
   default     = null
 

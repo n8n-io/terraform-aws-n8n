@@ -126,14 +126,14 @@ locals {
     worker      = var.n8n_worker_cpu_request
   }
 
-  # Verified upstream 2.0.0-rc.1 and 2.0.0 remove runners from queue-mode mains
+  # Verified upstream 2.0.0 removes runners from queue-mode mains
   # (n8n.mainTaskRunnersEnabled is taskRunners.enabled and not
   # queueMode.enabled) around n8n.taskRunnerContainer. Strip build metadata
   # only: previews, older/future releases and custom repositories keep the
   # conservative main-sidecar allowance until their topology is verified.
   n8n_chart_has_worker_only_runners = (
     var.n8n_chart_repository == "oci://ghcr.io/n8n-io/n8n-helm-chart" &&
-    contains(["2.0.0-rc.1", "2.0.0"], split("+", var.n8n_chart_version)[0])
+    contains(["2.0.0"], split("+", var.n8n_chart_version)[0])
   )
   n8n_main_task_runner_cpu_millis = local.n8n_chart_has_worker_only_runners ? 0 : local.n8n_cpu_request_millis["task_runner"]
 

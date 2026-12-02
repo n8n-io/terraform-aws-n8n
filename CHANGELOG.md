@@ -223,8 +223,8 @@ this project adheres to the stability contract in
     chart-prerelease exemption (a pre-2.0 preview can no longer reach that
     check at all, since `n8n_chart_version`'s own validation rejects it
     first). `local.n8n_chart_has_worker_only_runners`'s verified-chart
-    allowlist narrows from six 1.x releases to `2.0.0-rc.1` and `2.0.0`, for
-    the same reason.
+    allowlist narrows from six 1.x releases to `2.0.0` alone, for the same
+    reason (`n8n_chart_version` rejects the `2.0.0-rc.N` candidates).
   - **`N8N_CONCURRENCY_PRODUCTION_LIMIT` is now also reserved in a worker
     pool's `extra_env`** (each `n8n_worker_pools[*].extra_env`) whenever any
     `n8n_worker_pools` entry sets its own `concurrency`, not only when the

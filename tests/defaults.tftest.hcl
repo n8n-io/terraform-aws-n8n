@@ -11313,6 +11313,17 @@ run "worker_extra_env_rejects_concurrency_production_limit_name_when_limit_set" 
 # n8n 3.0 lowered the task timeout default to 60 seconds, and the runner
 # applies it too. env.shared does not reach the runner sidecar, so the module
 # pins the same value in env.taskRunner.
+# helm_release.n8n sends local.n8n_hpa_values as its hpa value, and
+# tests/scripts/check-main-chart.sh renders the same local against the chart.
+run "chart_webhook_processor_hpa_stays_off" {
+  command = plan
+
+  assert {
+    condition     = local.n8n_hpa_values.webhookProcessor.enabled == false && local.n8n_hpa_values.main.enabled == true
+    error_message = "The chart's webhook-processor HPA must stay off (scaling.tf owns one of the same name); the main HPA stays on."
+  }
+}
+
 run "task_runner_timeout_reaches_the_runner_sidecar" {
   command = plan
 

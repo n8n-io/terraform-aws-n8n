@@ -476,7 +476,8 @@ echo "PASS: chart $chart_version, module env.shared renders with license cert + 
 # loaded through envFrom now, like every other plain chart value (decision
 # 0012), rather than as a container's explicit env entry.
 
-# The module's env.worker and env.taskRunner maps and its hpa value against the
+# The module's env.worker and env.taskRunner maps and its hpa value
+# (local.n8n_hpa_values, the same local helm_release.n8n sends) against the
 # real chart, with n8n_execution_concurrency_limit set. Chart 2.0.0 removed
 # executions.concurrency.productionLimit and asks for the limit in env.worker,
 # n8n 3.0 needs the task timeout on the runner sidecar too, and chart 2.0.0
@@ -489,7 +490,7 @@ echo "PASS: chart $chart_version, module env.shared renders with license cert + 
 #     task-runner container loads that ConfigMap with envFrom;
 #   - no HorizontalPodAutoscaler targets the webhook-processor Deployment.
 console -var='n8n_execution_concurrency_limit=50' -var='n8n_task_runner_timeout=900' \
-  <<< 'jsonencode({env={shared=nonsensitive(local.n8n_env_shared),worker=local.n8n_env_worker,taskRunner=local.n8n_env_task_runner},hpa={webhookProcessor={enabled=false}}})' \
+  <<< 'jsonencode({env={shared=nonsensitive(local.n8n_env_shared),worker=local.n8n_env_worker,taskRunner=local.n8n_env_task_runner},hpa=local.n8n_hpa_values})' \
   > "$tmp/env-maps-values.json"
 env_maps_args=(-f "$tmp/values.json" -f "$tmp/env-maps-values.json"
   --set secretRefs.existingSecret=test-core
