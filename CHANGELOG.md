@@ -296,6 +296,19 @@ this project adheres to the stability contract in
 
 ### Fixed
 
+- **`tests/scripts/smoke-test.sh` no longer warns about a missing leader on a
+  healthy multi-main deployment** (#220). The check looked for
+  `Leader is now this instance` in each main pod's last 300 log lines, but
+  n8n logs that line once, when a pod becomes leader, so it scrolled out on
+  any long-running deployment. It never appeared at all with `n8n_log_level`
+  above `info` or `n8n_log_output = "file"`. The check now reads n8n's
+  leader key (`<prefix>:main_instance_leader`) from Redis. It runs inside a
+  main pod with `kubectl exec`, because Redis is not reachable from where
+  the script runs, and uses the pod's own Redis settings, so the password
+  never reaches your machine or the output. It still warns when no leader
+  key is observed after about 10 seconds, and warns as unverified when the
+  key cannot be read. No change for callers: no input, output or resource
+  changes.
 - **The README architecture diagram was broken on the Terraform Registry.** The
   image used a relative path, which the Registry resolves against its own
   module page and serves as a 404. It now uses an absolute
