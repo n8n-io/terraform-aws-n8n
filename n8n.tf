@@ -835,6 +835,10 @@ locals {
 # when the module creates it, or the same fixed name as a string when the
 # operator does. Referencing the resource on the default path is what orders
 # the release after the Secret.
+#
+# tests/scripts/check-helm-render.sh renders this against the pinned chart for
+# every run in tests/helm-render.tftest.hcl. Adding a branch here? Add its
+# inputs to a run in that file so the branch is rendered too.
 
 locals {
   n8n_helm_values = yamlencode(merge({
