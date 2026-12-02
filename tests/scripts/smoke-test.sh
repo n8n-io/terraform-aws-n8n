@@ -89,6 +89,11 @@ LOAD_SEED_JOBS="${LOAD_SEED_JOBS:-20}"   # jobs queued in phase 1 to trigger the
 SCALE_WAIT_SECS="${SCALE_WAIT_SECS:-180}"
 LOAD_JOB_DURATION_SECS="${LOAD_JOB_DURATION_SECS:-10}"
 
+# Set to "true" to leave the Python Code node out of the workflow execution
+# test, for a deployment whose task runner image has no Python
+# (n8n_task_runner_image_repository / n8n_task_runner_image_tag).
+SMOKE_SKIP_PYTHON="${SMOKE_SKIP_PYTHON:-false}"
+
 # Expected minimum replica counts for queue-mode deployments. MAIN_MIN drops
 # to 1 when the module runs single-main (n8n_main_hpa_min_replicas = 1); see
 # the topology detection below.
@@ -839,9 +844,12 @@ fi
 # ── Workflow execution ────────────────────────────────────────────────────────
 #
 # Webhook → Set, plus a JS Code node when the worker runner sidecar exists
-# and a Python Code node when taskRunners.nativePythonRunner is set. Code
-# nodes run on workers in queue mode, so this is the end-to-end runner check;
-# the sidecar check above only confirms the runner container and its logs.
+# and a Python Code node when Python is on. Chart 2.x has no switch for it:
+# chart 2.0.0 removed taskRunners.nativePythonRunner, and the runner image
+# decides, so the default n8nio/runners image always runs Python. Chart 1.x
+# still reads taskRunners.nativePythonRunner. Code nodes run on workers in
+# queue mode, so this is the end-to-end runner check; the sidecar check above
+# only confirms the runner container and its logs.
 
 header "Workflow Execution via Queue"
 
@@ -862,13 +870,32 @@ smoke_py_runner=false
 if kubectl get deployment n8n-worker -n "$NAMESPACE" \
      -o jsonpath='{.spec.template.spec.containers[*].name}' 2>/dev/null | grep -qi runner; then
   smoke_js_runner=true
-  # nativePythonRunner lives only in chart values; needs helm.
-  if ! command -v helm &>/dev/null; then
-    info "helm not found: cannot read taskRunners.nativePythonRunner, Python runner not exercised"
-  elif ! helm_values=$(helm get values n8n -n "$NAMESPACE" -a -o json 2>/dev/null); then
-    info "helm get values n8n failed: cannot read taskRunners.nativePythonRunner, Python runner not exercised"
-  elif [[ "$(python3 -c "import sys,json; print(str(json.load(sys.stdin).get('taskRunners',{}).get('nativePythonRunner',False)).lower())" <<<"$helm_values" 2>/dev/null)" == true ]]; then
+  # The chart version comes from the worker Deployment's helm.sh/chart label
+  # ("n8n-<version>"), which both chart lines set, so it needs no helm.
+  worker_chart_label=$(kubectl get deployment n8n-worker -n "$NAMESPACE" \
+    -o jsonpath='{.metadata.labels.helm\.sh/chart}' 2>/dev/null || true)
+  worker_chart_major=""
+  [[ "$worker_chart_label" =~ ^n8n-([0-9]+)\. ]] && worker_chart_major="${BASH_REMATCH[1]}"
+  if [[ "$SMOKE_SKIP_PYTHON" == true ]]; then
+    info "Python runner not exercised: SMOKE_SKIP_PYTHON=true"
+  elif [[ -n "$worker_chart_major" ]] && (( worker_chart_major >= 2 )); then
     smoke_py_runner=true
+  # Chart 1.x, or a chart version the label does not show: fall back to
+  # taskRunners.nativePythonRunner, which lives only in chart values and needs
+  # helm. Only an explicit false skips Python quietly; anything that leaves
+  # the answer open is a warning, so a pass never hides an unverified runner.
+  elif ! command -v helm &>/dev/null; then
+    warn "Python runner not verified: helm not found to read taskRunners.nativePythonRunner"
+  elif ! helm_values=$(helm get values n8n -n "$NAMESPACE" -a -o json 2>/dev/null); then
+    warn "Python runner not verified: helm get values n8n failed"
+  else
+    native_python=$(python3 -c "import sys,json; v=json.load(sys.stdin).get('taskRunners',{}).get('nativePythonRunner'); print('true' if v is True else 'false' if v is False else 'absent' if v is None else 'invalid')" <<<"$helm_values" 2>/dev/null || echo absent)
+    case "$native_python" in
+      true)  smoke_py_runner=true ;;
+      false) info "Python runner not exercised: taskRunners.nativePythonRunner=false" ;;
+      absent) warn "Python runner not verified: taskRunners.nativePythonRunner not set" ;;
+      *)     warn "Python runner not verified: taskRunners.nativePythonRunner is not a boolean" ;;
+    esac
   fi
 fi
 
@@ -904,9 +931,9 @@ if os.environ["RUN_JS"] == "true":
         "parameters": {"jsCode": "return [{ json: { js_runner: 'passed' } }];"}})
     chain.append("JS Code")
 if os.environ["RUN_PY"] == "true":
-    # language "python" runs on the native Python runner on n8n 2.x
-    # (Pyodide was removed in 2.0). Verified live on n8n 2.40.5, the
-    # chart 1.13.0 default.
+    # language "python" runs on the native Python runner on n8n 2.x and
+    # 3.x (Pyodide was removed in 2.0). Verified live on n8n 2.40.5 (chart
+    # 1.13.0) and on n8n 3.4.1 (chart 2.0.0).
     nodes.append({"id": "a1b2c3d4-0004-0004-0004-000000000004", "name": "Python Code",
         "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [850, 300],
         "parameters": {"language": "python",

@@ -198,7 +198,12 @@ this project adheres to the stability contract in
     runs, and the default `n8nio/runners` image runs it. `true` (the default)
     still plans and has no effect. `false` now fails the plan; use a runner
     image without Python through `n8n_task_runner_image_repository` and
-    `n8n_task_runner_image_tag` instead.
+    `n8n_task_runner_image_tag` instead. `tests/scripts/smoke-test.sh` now
+    runs its Python Code node on chart 2.x whenever the worker has a runner
+    sidecar; it used to key on `taskRunners.nativePythonRunner`, so on chart
+    2.x it silently tested JavaScript only. Set `SMOKE_SKIP_PYTHON=true` for a
+    runner image without Python. When it cannot tell whether Python is on, it
+    now warns instead of skipping silently.
   - `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS` and `N8N_NATIVE_PYTHON_RUNNER`
     move from the module-managed names to the deprecated names that
     `n8n_extra_env`, `n8n_worker_extra_env` and a pool's `extra_env` reject.
