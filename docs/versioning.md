@@ -296,6 +296,10 @@ it, so a rollback across that boundary needs a database restore; see
 
 **Still open after this pin:**
 
+- A rollback from chart `2.0.0` (n8n 3.x) back to the `0.6.0` line, with the
+  database restore described in
+  [Upgrading n8n](./upgrading-n8n.md#rolling-back), has not been rehearsed.
+  A Helm rollback was tested only on `2.0.0-rc.1` with n8n 2.x.
 - The startup license race: on a greenfield install, a webhook processor and
   a worker can each crash once at first start (`Could not activate license`)
   before main has activated the license, then recover.
