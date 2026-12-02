@@ -40,7 +40,10 @@ community-edition deployment. Supply the license through `n8n_license_key`,
 clusters that cannot reach n8n's license server,
 `n8n_license_cert_secret_ref` (a caller-managed Secret holding an offline
 license certificate rendered as `N8N_LICENSE_CERT`). The three are mutually
-exclusive; exactly one must be set. The certificate renders through
+exclusive; exactly one must be set. With `create_kubernetes_resources =
+false` the literal `n8n_license_key` is rejected and at most one of the two
+references may be set; with neither, the Helm values name the Secret the
+operator creates. The certificate renders through
 `env.shared` as a `secretKeyRef`, not the chart's `license.existingSecret`
 block; that
 block's license helper only ever maps to `N8N_LICENSE_ACTIVATION_KEY`.
@@ -319,12 +322,12 @@ pin, and probes, the way `tests/defaults.tftest.hcl`'s
   run in its own file when it needs a different mocked shape rather than
   widening the shared mock, which silently weakens every other run that reads
   the same attribute.
-- `tests/infrastructure-only.tftest.hcl` is separate for the same reason. It
-  covers `create_kubernetes_resources = false`, and its `override_resource`
-  with `override_during = plan` makes the S3 role ARN known at plan, so runs
-  that also use an external database and Redis can decode
-  `output.n8n_helm_values` and assert on the chart values. That is the one
-  place the values are assertable at all, and only on that fixture. It cannot
+- `tests/infrastructure-only.tftest.hcl` covers `create_kubernetes_resources
+  = false`. It is separate so the mode's runs share file-level variables
+  without `n8n_license_key`, which that mode rejects. Runs that point the
+  module at an external database and Redis can decode
+  `output.n8n_helm_values` and assert on the chart values, because every
+  value in it is then known at plan. This file is the only place they do. It cannot
   show that a caller may leave the `kubernetes` and `helm` providers
   unconfigured, or that the chart accepts the values: mocks replace both.
 - Each example has its own `tests/defaults.tftest.hcl` (`small`, `medium`,

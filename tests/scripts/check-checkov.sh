@@ -98,10 +98,11 @@ OPT_IN_TFVARS="tests/checkov/opt-in.tfvars"
 OPT_IN_RESOURCES=(
   "kubernetes_deployment_v1.redis_exporter[0]"
   "kubernetes_service_v1.redis_exporter[0]"
-  # No [0]: checkov 3.3.20 cannot resolve this count (it goes through
-  # local.n8n_extra_ca_enabled, a null comparison), so it reports the resource
-  # unindexed in both passes. The unindexed string also matches "[0]" should a
-  # later checkov resolve it.
+  # No [0] on purpose. checkov 3.3.20 reported this resource unindexed while
+  # its count read only local.n8n_extra_ca_enabled (a null comparison); since
+  # the count also reads var.create_kubernetes_resources it reports
+  # kubernetes_secret_v1.n8n_ca_bundle[0], in both passes. The match is a
+  # fixed-string grep, so the unindexed address matches either form.
   "kubernetes_secret_v1.n8n_ca_bundle"
 )
 

@@ -45,6 +45,12 @@ locals {
   # findings against a resource no default configuration creates. It resolves
   # this form, so the opt-in pass in tests/scripts/check-checkov.sh stays the
   # one place the exporter is scanned (see AGENTS.md, "Known gap").
+  #
+  # Other default-off resources in this module use `a && b ? 1 : 0` and are
+  # scanned in the default pass too (kubernetes_secret_v1.n8n_ca_bundle, the
+  # ServiceAccount, the Redis Secret). That is harmless for them, because
+  # they draw only passing checks. The exporter draws findings, which is why
+  # it needs this form.
   redis_exporter_managed = var.create_kubernetes_resources ? var.redis_exporter_enabled : false
 }
 

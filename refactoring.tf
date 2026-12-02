@@ -333,10 +333,13 @@ moved {
 # Skipped in infrastructure-only mode, where the module makes no call to the
 # Kubernetes API and a cluster operator installs the controllers and n8n. Every
 # other resource that mode skips already carried a count. These four were
-# unconditional, so without the blocks an upgrading deployment plans a destroy
-# and recreate of its n8n release (an uninstall and reinstall of n8n), the
-# task runner token and its Secret (a token rotation under running pods), and
-# the destroy-time pause.
+# unconditional, so their addresses gain an [0]. Terraform already moves a
+# singleton to [0] on its own when count is added; these blocks make that
+# move explicit, so a reader of the plan sees it is intended and nobody
+# mistakes it for a destroy and recreate of the n8n release, the task runner
+# token and its Secret, or the destroy-time pause. See
+# https://developer.hashicorp.com/terraform/language/modules/develop/refactoring
+# ("Enabling count or for_each for a resource").
 #
 # kubernetes_secret_v1.n8n_task_runner_token arrived with the chart 2.0 change
 # and gained its count before any later release, but a deployment applied from

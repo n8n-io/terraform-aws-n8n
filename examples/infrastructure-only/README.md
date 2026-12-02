@@ -76,57 +76,76 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
    for charts, versions and values. The `cluster_name` and `vpc_id` outputs
    carry what the Load Balancer Controller chart needs.
 
-3. Create the namespace and the Secrets:
+3. Create the namespace and the Secrets. The commands keep every secret
+   out of process arguments, where other users of the machine can read
+   them: each value goes into a file in a private directory, and `kubectl`
+   reads it from there.
 
    ```bash
    NS=$(terraform output -raw namespace)
    kubectl create namespace "$NS"
 
-   # Set N8N_LICENSE_KEY to your n8n license key first.
+   umask 077
+   SECRETS_DIR=$(mktemp -d)
+
+   # Put your n8n license key into the file yourself, for example from your
+   # password manager, without passing it on a command line:
+   #   $SECRETS_DIR/license-key
+   openssl rand -hex 32 > "$SECRETS_DIR/encryption-key"
+   openssl rand -hex 32 > "$SECRETS_DIR/runner-token"
+   terraform output -raw db_password > "$SECRETS_DIR/db-password"
+   # Skip with redis_transit_encryption_enabled = false: Redis then has no AUTH.
+   terraform output -raw redis_auth_token > "$SECRETS_DIR/redis-auth-token"
 
    kubectl -n "$NS" create secret generic n8n-enterprise-secrets \
-     --from-literal=N8N_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
-     --from-literal=N8N_LICENSE_ACTIVATION_KEY="$N8N_LICENSE_KEY"
+     --from-file=N8N_ENCRYPTION_KEY="$SECRETS_DIR/encryption-key" \
+     --from-file=N8N_LICENSE_ACTIVATION_KEY="$SECRETS_DIR/license-key"
 
    kubectl -n "$NS" create secret generic n8n-task-runner-token \
-     --from-literal=N8N_RUNNERS_AUTH_TOKEN="$(openssl rand -hex 32)"
+     --from-file=N8N_RUNNERS_AUTH_TOKEN="$SECRETS_DIR/runner-token"
 
    kubectl -n "$NS" create secret generic n8n-enterprise-db-secret \
-     --from-literal=password="$(terraform output -raw db_password)"
+     --from-file=password="$SECRETS_DIR/db-password"
 
-   # Skip with redis_transit_encryption_enabled = false: Redis then has no AUTH.
+   # Skip with redis_transit_encryption_enabled = false.
    kubectl -n "$NS" create secret generic n8n-enterprise-redis-secret \
-     --from-literal=password="$(terraform output -raw redis_auth_token)"
+     --from-file=password="$SECRETS_DIR/redis-auth-token"
    ```
 
-   Back up the encryption key now. Losing it makes every credential stored
-   in n8n unreadable. See
+   Back up the encryption key now, from `$SECRETS_DIR/encryption-key`, to
+   your password manager or secret store. Losing it makes every credential
+   stored in n8n unreadable. Then delete the directory with
+   `rm -rf "$SECRETS_DIR"`. A secret store with the External Secrets
+   Operator is an alternative to files. See
    [Secrets the operator creates](../../docs/infrastructure-only.md#secrets-the-operator-creates).
 
 4. Install n8n. The release name `n8n` and the namespace are fixed, because
    the S3 access is bound to them:
 
    ```bash
-   terraform output -raw n8n_helm_values > values.yaml
-
    CHART_REPOSITORY=$(terraform output -raw n8n_chart_repository)
    CHART_VERSION=$(terraform output -raw n8n_chart_version)
 
-   helm upgrade --install n8n "$CHART_REPOSITORY/n8n" \
-     --version "$CHART_VERSION" --namespace "$NS" --values values.yaml
+   terraform output -raw n8n_helm_values |
+     helm upgrade --install n8n "$CHART_REPOSITORY/n8n" \
+       --version "$CHART_VERSION" --namespace "$NS" --values -
    ```
 
    The values are written for that chart version, so install exactly that
    one. The command assumes an OCI repository, which is the default. For an
    `https://` repository, use `--repo "$CHART_REPOSITORY" n8n` instead.
-   `values.yaml` can hold sensitive settings, so check it before you commit
-   it to Git.
+   The values go to Helm on standard input, so no copy is left on disk. If
+   your tooling needs a file, for example for Argo CD or Flux, write it with
+   `umask 077` and check it before you commit it to Git: the values can hold
+   sensitive settings.
 
 5. Create the webhook autoscaler, the two PodDisruptionBudgets and the
    Ingress, then the DNS record that points `n8n_domain` at the load
    balancer. See
    [Objects outside the chart](../../docs/infrastructure-only.md#objects-outside-the-chart).
-   The `certificate_arn` output is the certificate for the Ingress.
+   The `certificate_arn` output is the certificate for the Ingress. The
+   `n8n_service_name`, `n8n_webhook_service_name`, `n8n_service_port` and
+   `n8n_webhook_path_prefixes` outputs say where it routes.
 
 ## Teardown
 
@@ -205,11 +224,11 @@ See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the
 | <a name="input_n8n_extra_env"></a> [n8n\_extra\_env](#input\_n8n\_extra\_env) | Passed to the module's n8n\_extra\_env: extra environment variables for the n8n containers on every role (main, worker, webhook processor), not the task runner sidecars, e.g. HTTP\_PROXY, HTTPS\_PROXY and NO\_PROXY for an egress proxy. The module rejects names it manages. Values are stored in plaintext in Terraform state and the Helm release, so never embed credentials in a proxy URL (http://user:pass@proxy). See [TLS proxy guide](../../docs/tls-proxy.md). | <pre>list(object({<br/>    name  = string<br/>    value = string<br/>  }))</pre> | `[]` | no |
 | <a name="input_n8n_image_pull_secrets"></a> [n8n\_image\_pull\_secrets](#input\_n8n\_image\_pull\_secrets) | Names of existing Kubernetes secrets of type kubernetes.io/dockerconfigjson, in the n8n namespace, that the pods authenticate to their image registry with. Leave empty (the default) unless n8n\_image\_repository points somewhere the node group's IAM role cannot already reach: a public registry and an ECR repository in this account both pull without credentials. Setting it makes the Helm values tell the chart not to create a ServiceAccount, and the module creates none in this example: create the ServiceAccount n8n-enterprise-pull yourself and attach these secrets to it. The module leaves the chart's own top-level imagePullSecrets value unset. Create and rotate the secrets yourself; the module takes names, not credentials, so none of them land in Terraform state. Cross-account ECR is the exception and should not use this: its authorization tokens expire after 12 hours, so add the node group role to the source repository's policy instead. | `list(string)` | `[]` | no |
 | <a name="input_n8n_image_repository"></a> [n8n\_image\_repository](#input\_n8n\_image\_repository) | Container image repository for the n8n application, without a tag (e.g. "123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n"). Leave null to use the Helm chart's own repository (docker.n8n.io/n8nio/n8n). Set this to run a custom image, for example one with community packages baked in so they are not reinstalled on every pod boot. The image must be pullable by the node group's IAM role (ECR in the same account is) or be public, otherwise name a dockerconfigjson secret in n8n\_image\_pull\_secrets, and n8n\_task\_runner\_image\_tag usually has to be set alongside it. | `string` | `null` | no |
-| <a name="input_n8n_image_tag"></a> [n8n\_image\_tag](#input\_n8n\_image\_tag) | n8n application image tag to deploy (e.g. "2.27.4"). Leave null to use the selected Helm chart's default (appVersion 2.44.5 in chart 2.0.0-rc.1). Inspect and pin the running application version before upgrading the chart to avoid a downgrade; see the [upgrade guide](../../docs/upgrading-n8n.md). | `string` | `null` | no |
+| <a name="input_n8n_image_tag"></a> [n8n\_image\_tag](#input\_n8n\_image\_tag) | n8n application image tag to deploy (e.g. "3.4.1"). Leave null to use the selected Helm chart's default (appVersion 3.4.1 (n8n 3.x) in chart 2.0.0). Chart 2.x needs n8n 3.x: the module rejects a tag below 3.0 at plan, so an install on n8n 2.x moves to n8n 3.x rather than pinning its current version. That move is one-way: n8n 3.0 changes the database on first start, so a rollback needs a database restore. Within n8n 3.x, pin the running version before a chart upgrade to avoid a downgrade. See the [upgrade guide](../../docs/upgrading-n8n.md#moving-from-chart-1160-to-200). | `string` | `null` | no |
 | <a name="input_n8n_main_hpa_min_replicas"></a> [n8n\_main\_hpa\_min\_replicas](#input\_n8n\_main\_hpa\_min\_replicas) | Minimum (and therefore default) replica count for n8n main pods, passed straight through to the module's own n8n\_main\_hpa\_min\_replicas. Leave null (the default) to use the module's default of 2 (multi-main, needs an Enterprise/Startup license carrying feat:multipleMainInstances). Set to 1 to run a single main pod in plain queue mode instead, which only needs a Business-tier license: n8n's multi-main leader-election gate never engages at 1 replica. | `number` | `null` | no |
 | <a name="input_n8n_proxy_hops"></a> [n8n\_proxy\_hops](#input\_n8n\_proxy\_hops) | Passed to the module's n8n\_proxy\_hops: number of proxies in front of n8n that add an X-Forwarded-For entry (the load balancer of the Ingress you create counts as 1, an additional proxy or WAF that adds its own entry makes 2). At any hop count of 1 or more, a caller that bypasses the declared proxy chain can forge X-Forwarded-For and spoof its client IP, including an in-cluster caller that reaches the n8n Services directly. When a proxy sits in front of your load balancer, restrict it to that proxy's egress addresses on the Ingress you create, for example with the alb.ingress.kubernetes.io/inbound-cidrs annotation, and check the effective inbound rules of its security group. The module's alb\_inbound\_cidrs and alb\_inbound\_prefix\_list\_ids inputs have no effect in this example, because the module creates no Ingress. Keep in-cluster callers off the n8n Services. Leave null (the default) to use the module's default of 1. See [TLS proxy guide](../../docs/tls-proxy.md). | `number` | `null` | no |
 | <a name="input_n8n_task_runner_image_repository"></a> [n8n\_task\_runner\_image\_repository](#input\_n8n\_task\_runner\_image\_repository) | Container image repository for the task runner sidecar (n8nio/runners), without a tag or digest (e.g. "123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n-runners"). Leave null to use the Helm chart's own repository (n8nio/runners). Set alongside n8n\_image\_repository when mirroring both images into the same private registry; the two are independent. Use n8n\_task\_runner\_image\_tag for the runner tag. Private-registry pull access is granted the same way as n8n\_image\_repository, through n8n\_image\_pull\_secrets. In this example the module creates no ServiceAccount, so attach those secrets to the ServiceAccount n8n-enterprise-pull that you create yourself. | `string` | `null` | no |
-| <a name="input_n8n_task_runner_image_tag"></a> [n8n\_task\_runner\_image\_tag](#input\_n8n\_task\_runner\_image\_tag) | Image tag for the task runner sidecar (`n8nio/runners`). Leave null to inherit the n8n application image's tag, which is correct as long as that tag is a published n8n version. Set it to the underlying n8n version when running a custom image whose tag is not one (e.g. n8n\_image\_tag = "2.27.4-mypackages" together with n8n\_task\_runner\_image\_tag = "2.27.4"); otherwise the sidecar image cannot be pulled and every pod carrying a runner stays in ImagePullBackOff (workers only in upstream chart 2.0.0-rc.1 queue mode). | `string` | `null` | no |
+| <a name="input_n8n_task_runner_image_tag"></a> [n8n\_task\_runner\_image\_tag](#input\_n8n\_task\_runner\_image\_tag) | Image tag for the task runner sidecar (`n8nio/runners`). Leave null to inherit the n8n application image's tag, which is correct as long as that tag is a published n8n version. Set it to the underlying n8n version when running a custom image whose tag is not one (e.g. n8n\_image\_tag = "3.4.1-mypackages" together with n8n\_task\_runner\_image\_tag = "3.4.1"); otherwise the sidecar image cannot be pulled and every pod carrying a runner stays in ImagePullBackOff (workers only in upstream chart 2.0.0 queue mode). | `string` | `null` | no |
 | <a name="input_redis_transit_encryption_enabled"></a> [redis\_transit\_encryption\_enabled](#input\_redis\_transit\_encryption\_enabled) | Passed to the module's redis\_transit\_encryption\_enabled. Defaults to true in this example, unlike the module and examples/small: n8n and KEDA connect to Redis over TLS, and the module generates an AUTH token, exposed through the redis\_auth\_token output. In this mode the operator creates the n8n Secrets anyway, so one more (n8n-enterprise-redis-secret) adds little work, and queue payloads stop crossing the VPC in cleartext. The certificate chains to Amazon Root CA 1, which standard trust stores include, so no CA bundle is needed. Turning it on selects a one-node aws\_elasticache\_replication\_group, encrypted at rest, instead of the module's default aws\_elasticache\_cluster. Changing it on a running deployment replaces Redis and drops every queued job. Set to false to match examples/small. | `bool` | `true` | no |
 | <a name="input_route53_zone_id"></a> [route53\_zone\_id](#input\_route53\_zone\_id) | Route53 hosted zone ID for the parent of n8n\_domain (e.g. the zone for example.com if n8n\_domain = n8n.example.com). The module creates the ACM certificate and its validation records inside this zone. It creates no alias A-record in this example: add the record yourself once your Ingress has a load balancer. | `string` | n/a | yes |
 | <a name="input_s3_force_destroy"></a> [s3\_force\_destroy](#input\_s3\_force\_destroy) | Passed to the module's s3\_force\_destroy. Leave null (the default) to use the module's teardown-friendly default of true. | `bool` | `null` | no |
@@ -226,7 +245,11 @@ See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the
 | <a name="output_n8n_chart_repository"></a> [n8n\_chart\_repository](#output\_n8n\_chart\_repository) | Repository to install the n8n chart from. The values in n8n\_helm\_values are written for this chart. |
 | <a name="output_n8n_chart_version"></a> [n8n\_chart\_version](#output\_n8n\_chart\_version) | Version of the n8n chart to install. The values in n8n\_helm\_values are written for this version. |
 | <a name="output_n8n_helm_values"></a> [n8n\_helm\_values](#output\_n8n\_helm\_values) | Values for the n8n Helm chart. Write to a file with terraform output -raw n8n\_helm\_values > values.yaml and install the chart with it as release n8n. |
+| <a name="output_n8n_service_name"></a> [n8n\_service\_name](#output\_n8n\_service\_name) | Service fronting the n8n main pods (editor UI and REST API). Route everything except n8n\_webhook\_path\_prefixes here. |
+| <a name="output_n8n_service_port"></a> [n8n\_service\_port](#output\_n8n\_service\_port) | Port both n8n Services listen on. |
 | <a name="output_n8n_url"></a> [n8n\_url](#output\_n8n\_url) | URL n8n answers on once the Ingress and DNS record you create are in place. |
+| <a name="output_n8n_webhook_path_prefixes"></a> [n8n\_webhook\_path\_prefixes](#output\_n8n\_webhook\_path\_prefixes) | Path prefixes your Ingress must route to n8n\_webhook\_service\_name. The main pods serve none of them. |
+| <a name="output_n8n_webhook_service_name"></a> [n8n\_webhook\_service\_name](#output\_n8n\_webhook\_service\_name) | Service fronting the n8n webhook processors. Route every prefix in n8n\_webhook\_path\_prefixes here. |
 | <a name="output_namespace"></a> [namespace](#output\_namespace) | Namespace to install n8n into. The module does not create it in this example; the S3 Pod Identity association is bound to this name. |
 | <a name="output_redis_auth_token"></a> [redis\_auth\_token](#output\_redis\_auth\_token) | Redis AUTH token. Goes into the Secret n8n-enterprise-redis-secret under the key password. Null when redis\_transit\_encryption\_enabled = false, since Redis then runs without AUTH. |
 | <a name="output_vpc_id"></a> [vpc\_id](#output\_vpc\_id) | VPC ID. The Load Balancer Controller chart needs it. |

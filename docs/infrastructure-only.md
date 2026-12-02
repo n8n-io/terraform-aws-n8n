@@ -46,8 +46,11 @@ For a runnable configuration and a step-by-step walkthrough, see
   them. The calling configuration needs no `provider "kubernetes"` or
   `provider "helm"` block and no cluster credentials.
 - **Plan-time checks cover less.** The module cannot see what the operator
-  installs. For example, it cannot confirm that the chart version in use
-  supports worker pools once the values leave Terraform.
+  installs. Two rules that the n8n release enforces on the default path move
+  to the `n8n_helm_values` output in this mode: a chart that cannot render
+  worker pools, and an n8n image below 3.x, both fail the plan. Both only
+  cover the `n8n_chart_version` the module was given. The module cannot
+  confirm which chart version the operator actually installs.
 
 ## What the module creates and skips
 
@@ -202,8 +205,12 @@ output "n8n_chart_version" {
 After `terraform apply`:
 
 ```bash
-terraform output -raw n8n_helm_values > values.yaml
+(umask 077; terraform output -raw n8n_helm_values > values.yaml)
 ```
+
+The subshell with `umask 077` makes the file readable only by you. To leave
+no file at all, pipe the output to `helm` with `--values -` instead, as the
+[example](../examples/infrastructure-only/README.md#after-apply) does.
 
 Install the chart from the `n8n_chart_repository` output at the
 `n8n_chart_version` output. The values are written for that version, and the

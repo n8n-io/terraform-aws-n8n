@@ -32,6 +32,30 @@ output "certificate_arn" {
   value       = module.n8n.certificate_arn
 }
 
+# ── Ingress routing ───────────────────────────────────────────────────────────
+# What the Ingress you create routes to. Read these rather than copying the
+# values from the docs: the webhook path list grows as n8n adds routes.
+
+output "n8n_service_name" {
+  description = "Service fronting the n8n main pods (editor UI and REST API). Route everything except n8n_webhook_path_prefixes here."
+  value       = module.n8n.n8n_service_name
+}
+
+output "n8n_webhook_service_name" {
+  description = "Service fronting the n8n webhook processors. Route every prefix in n8n_webhook_path_prefixes here."
+  value       = module.n8n.n8n_webhook_service_name
+}
+
+output "n8n_service_port" {
+  description = "Port both n8n Services listen on."
+  value       = module.n8n.n8n_service_port
+}
+
+output "n8n_webhook_path_prefixes" {
+  description = "Path prefixes your Ingress must route to n8n_webhook_service_name. The main pods serve none of them."
+  value       = module.n8n.n8n_webhook_path_prefixes
+}
+
 # ── Helm values and secrets ───────────────────────────────────────────────────
 # Retrieve with: terraform output -raw <name>
 
