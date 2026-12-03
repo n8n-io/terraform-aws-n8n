@@ -485,7 +485,9 @@ release with `atomic = true` and `cleanup_on_fail = true`, so an upgrade that
 was not ready within `n8n_helm_timeout` was rolled back automatically. That
 rollback restores Kubernetes objects but not the database, so once n8n 3.x
 has started it would bring n8n 2.x pods back on a database they cannot run
-on. Now a failed upgrade fails the apply and leaves the release as it is.
+on. Now a failed upgrade fails the apply and leaves the release as it is,
+and `cleanup_on_fail` is always off, so the objects the new revision created
+stay in place.
 Inspect it, then fix the cause and apply again, or follow
 [Rolling back](#rolling-back). This matches the n8n chart's own upgrade
 guide. Do not set `n8n_helm_atomic = true` for this upgrade. Once you are

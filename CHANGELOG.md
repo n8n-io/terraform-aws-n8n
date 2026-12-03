@@ -22,7 +22,10 @@ before you apply. The changes that need a decision or an action:
   n8n release with `atomic` and `cleanup_on_fail` on. A failed apply now
   leaves the release as it is for you to fix forward or roll back by hand.
   Keep it `false` for this upgrade: an automatic rollback would start n8n
-  2.x on a database n8n 3.x has already migrated.
+  2.x on a database n8n 3.x has already migrated. On a new install, a
+  failed first apply is not saved to state (a Helm provider bug), so the
+  next apply fails with `cannot re-use a name`; see
+  `docs/troubleshooting.md`.
 - **Code node tasks stop after 60 seconds.** `n8n_task_runner_timeout` now
   defaults to `null`, so n8n 3.0's own default applies, instead of the
   `300` the module pinned. Set `n8n_task_runner_timeout = 300` to keep it.
@@ -49,9 +52,13 @@ before you apply. The changes that need a decision or an action:
 
 ### Added
 
-- `n8n_helm_atomic` (bool, default `false`): sets `atomic` and
-  `cleanup_on_fail` on the n8n Helm release. Before this input both were
-  always `true`. See the upgrade note above and
+- `n8n_helm_atomic` (bool, default `false`): sets `atomic` on the n8n
+  Helm release. Before this input it was always `true`, together with
+  `cleanup_on_fail`, which is now always `false`: it ran before the
+  rollback and deleted objects the updated Deployments referenced. On
+  `hashicorp/helm` 3.3.0, a failed first install with `atomic` off is not
+  saved to state (hashicorp/terraform-provider-helm#1886); the recovery is
+  in `docs/troubleshooting.md`, and `true` is safe for a first install. See the upgrade note above and
   [docs/upgrading-n8n.md](./docs/upgrading-n8n.md#rolling-back). The
   cluster controller releases stay atomic.
 - `n8n_pruning_enabled` (bool, default `true`): turns n8n's execution

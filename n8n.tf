@@ -1439,11 +1439,15 @@ resource "helm_release" "n8n" {
   # Off by default (var.n8n_helm_atomic). A Helm rollback restores Kubernetes
   # objects but not the database, so rolling back automatically after a newer
   # n8n has migrated it can leave the older n8n on a schema it cannot run on.
-  # cleanup_on_fail follows atomic: with atomic off, deleting the objects a
-  # failed upgrade created would remove ConfigMaps and Secrets the
-  # already-updated Deployments reference.
-  atomic          = var.n8n_helm_atomic
-  cleanup_on_fail = var.n8n_helm_atomic
+  # With atomic off, a failed first install is not saved to state on
+  # hashicorp/helm 3.3.0 (hashicorp/terraform-provider-helm#1886); see
+  # docs/troubleshooting.md for the recovery.
+  atomic = var.n8n_helm_atomic
+  # Always off. Helm runs it before any rollback and it deletes every object
+  # the failed revision created, including ConfigMaps and Secrets the updated
+  # Deployments already reference. With atomic on, the rollback removes those
+  # objects anyway, so it adds nothing.
+  cleanup_on_fail = false
 
   values = [local.n8n_helm_values]
 

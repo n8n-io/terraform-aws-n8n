@@ -11762,8 +11762,9 @@ run "chart_version_accepts_a_later_major" {
 # ── Helm atomic rollback (n8n_helm_atomic) ─────────────────────────────────
 # Off by default: a Helm rollback cannot undo a database migration, so an
 # automatic one after a newer n8n has migrated the database can leave the older
-# n8n on a schema it cannot run on. cleanup_on_fail follows atomic, because
-# with atomic off it would delete objects the updated Deployments reference.
+# n8n on a schema it cannot run on. cleanup_on_fail is always off: it would
+# delete objects the updated Deployments reference, and with atomic on the
+# rollback removes them anyway.
 # These are top-level helm_release arguments, known at plan, unlike values.
 run "helm_atomic_is_off_by_default" {
   command = plan
@@ -11779,7 +11780,7 @@ run "helm_atomic_is_off_by_default" {
   }
 }
 
-run "helm_atomic_true_turns_on_both_flags" {
+run "helm_atomic_true_turns_on_atomic_only" {
   command = plan
 
   variables {
@@ -11787,8 +11788,8 @@ run "helm_atomic_true_turns_on_both_flags" {
   }
 
   assert {
-    condition     = helm_release.n8n.atomic == true && helm_release.n8n.cleanup_on_fail == true
-    error_message = "n8n_helm_atomic = true must set both atomic and cleanup_on_fail on helm_release.n8n."
+    condition     = helm_release.n8n.atomic == true && helm_release.n8n.cleanup_on_fail == false
+    error_message = "n8n_helm_atomic = true must set atomic on helm_release.n8n and leave cleanup_on_fail off."
   }
 }
 

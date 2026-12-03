@@ -107,6 +107,60 @@ terraform apply
 
 If the uninstall fails or leaves resources in `Terminating`, stop and resolve that before applying again.
 
+## `terraform apply`: failed first install of n8n, then `cannot re-use a name that is still in use`
+
+### Symptom
+
+On a new deployment, the first `terraform apply` fails while installing the
+n8n release, typically on its readiness wait:
+
+```text
+Warning: Helm release created with warnings
+Helm release "n8n" was created but has a failed status. ...
+Error: Helm release error
+context deadline exceeded
+```
+
+The next `terraform apply` plans to create `helm_release.n8n` again and fails
+with `cannot re-use a name that is still in use`.
+
+### Cause
+
+`n8n_helm_atomic` defaults to `false`, so Helm keeps the failed release
+instead of uninstalling it. On `hashicorp/helm` 3.3.0, the version this
+module's lock files pin, a failed install is then not saved to Terraform
+state at all
+([hashicorp/terraform-provider-helm#1886](https://github.com/hashicorp/terraform-provider-helm/issues/1886)),
+so Terraform does not know the release exists. Provider 2.x saved it as
+tainted and replaced it on the next apply. Upgrades are not affected: the
+release is already in state.
+
+Common first-install failures are slow node scale-up and the startup
+license race, where a worker or webhook processor exits once with
+`Could not activate license` before the main pod activates it.
+
+### Fix
+
+Confirm the release is the failed first install, with a single revision:
+
+```bash
+helm history n8n -n <namespace>
+```
+
+Then fix the cause, uninstall it, and apply again. A first install has no
+older n8n or data to protect:
+
+```bash
+helm uninstall n8n -n <namespace> --wait --timeout 5m
+terraform apply
+```
+
+To avoid this on a new deployment, set `n8n_helm_atomic = true` for the
+first apply: Helm then uninstalls a failed install itself and the next apply
+starts clean. Set it back to `false` before an upgrade that crosses a
+one-way database migration (see
+[docs/upgrading-n8n.md](./upgrading-n8n.md#rolling-back)).
+
 ## Smoke test reports `HTTP 000` after a recent destroy + re-apply
 
 ### Symptom
