@@ -107,6 +107,42 @@ terraform apply
 
 If the uninstall fails or leaves resources in `Terminating`, stop and resolve that before applying again.
 
+## `terraform apply`: `Provider produced inconsistent result` after fixing a failed n8n upgrade
+
+### Symptom
+
+An n8n upgrade failed, and the release was left `failed` (the default with
+`n8n_helm_atomic = false`). You fixed the cause and applied again. The apply
+ends with errors like:
+
+```text
+Error: Provider produced inconsistent result after apply
+
+When applying changes to module.n8n.helm_release.n8n, provider
+"provider[\"registry.terraform.io/hashicorp/helm\"]" produced an unexpected
+new value: .metadata.revision: was cty.NumberIntVal(3), but now
+cty.NumberIntVal(4).
+```
+
+### Cause
+
+`hashicorp/helm` 3.3.0 plans the release's `metadata` (revision, last
+deployed time, values) as unchanged when the release in state is `failed`,
+then returns the new values after the upgrade. Terraform reports the
+mismatch as a provider bug, but the upgrade has gone through and Terraform
+saves the real values.
+
+### Fix
+
+Confirm the release is `deployed` and that Terraform sees nothing left to do:
+
+```bash
+helm history n8n -n <namespace>   # newest revision: deployed
+terraform plan                    # No changes
+```
+
+No further action is needed.
+
 ## `terraform apply`: failed first install of n8n, then `cannot re-use a name that is still in use`
 
 ### Symptom

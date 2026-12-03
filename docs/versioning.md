@@ -296,6 +296,27 @@ n8n 3.0 changes the database on first start and n8n 2.x cannot run against
 it, so a rollback across that boundary needs a database restore; see
 [Upgrading n8n](./upgrading-n8n.md#moving-from-chart-1160-to-200).
 
+Verified live again on `examples/small` on 3 December 2026, with
+`n8n_helm_atomic` defaulting to `false` and `n8n_task_runner_timeout` to
+`null`. The upgrade from `0.6.0` (chart `1.16.0`, n8n `2.43.5`) to `2.0.0`
+(n8n `3.4.1`) passed the smoke test, including the Python runner, kept a
+credential decryptable, and left no `N8N_RUNNERS_TASK_TIMEOUT` in any
+ConfigMap or the runner's environment. Three more checks then ran on
+the same stack:
+
+- A failed upgrade (an image tag that does not exist) left the release
+  `failed` with nothing rolled back or deleted, and the previous pods kept
+  serving. Applying again with the tag fixed upgraded it, but the apply
+  ended with `Provider produced inconsistent result after apply` (see
+  [Troubleshooting](./troubleshooting.md#terraform-apply-provider-produced-inconsistent-result-after-fixing-a-failed-n8n-upgrade)).
+- A failed first install was not saved to state, and the next apply failed
+  with `cannot re-use a name that is still in use`
+  (hashicorp/terraform-provider-helm#1886). The `helm uninstall` recovery
+  in [Troubleshooting](./troubleshooting.md#terraform-apply-failed-first-install-of-n8n-then-cannot-re-use-a-name-that-is-still-in-use)
+  worked as written.
+- `n8n_pruning_enabled = false` reached the running main pod as
+  `EXECUTIONS_DATA_PRUNE=false`.
+
 **Still open after this pin:**
 
 - A rollback from chart `2.0.0` (n8n 3.x) back to the `0.6.0` line, with the
