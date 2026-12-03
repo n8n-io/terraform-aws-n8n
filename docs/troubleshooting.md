@@ -483,8 +483,7 @@ You raised `n8n_main_hpa_min_replicas` from 1 to 2 or more, the new main pods
 crash-looped (typically `Your license does not allow for
 feat:multipleMainInstances` on a Business-tier key), and after about ten
 minutes `terraform apply` failed with `Upgrade failed: release n8n failed, and
-has been rolled back due to atomic being set` (with `n8n_helm_atomic = true`,
-or after a manual `helm rollback`). Helm reports the rollback as
+has been rolled back due to atomic being set` (with `n8n_helm_atomic = true`). Helm reports the rollback as
 `deployed` and `terraform plan` shows no changes, but the namespace does not
 match: `kubectl get deployment n8n-main` shows `replicas: 1` and `Recreate`,
 while `kubectl get rs` shows two active ReplicaSets, one still running two

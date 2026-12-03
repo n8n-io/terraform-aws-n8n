@@ -328,6 +328,14 @@ the same stack:
   before main has activated the license, then recover.
 - Re-running the `examples/medium`/`examples/large` benchmarks. The current
   numbers are from a pre-release chart 2.0 build on n8n 2.x.
+- Two `hashicorp/helm` 3.3.0 bugs on the non-atomic path, both with a
+  documented workaround and no provider fix yet: a failed first install is
+  not saved to state
+  ([hashicorp/terraform-provider-helm#1886](https://github.com/hashicorp/terraform-provider-helm/issues/1886);
+  [recovery](./troubleshooting.md#terraform-apply-failed-first-install-of-n8n-then-cannot-re-use-a-name-that-is-still-in-use)),
+  and fixing forward after a failed upgrade ends with `Provider produced
+  inconsistent result after apply` although the upgrade succeeds
+  ([what to check](./troubleshooting.md#terraform-apply-provider-produced-inconsistent-result-after-fixing-a-failed-n8n-upgrade)).
 - Worker pools: `queueMode.workerGroups` is not in `2.0.0` either. It lives
   only on the chart's separate `preview/worker-pools` branch, which has not
   been rebased onto 2.0, so `n8n_worker_pools` cannot be deployed against any
