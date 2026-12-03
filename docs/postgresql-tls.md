@@ -139,24 +139,32 @@ validates the certificate chain, so a rotated CA changes nothing it checks.
 ### When a new bundle is wrong
 
 A bundle that does not cover the server's certificate makes every new pod
-fail to connect. The Helm release uses `atomic = true`, so the apply fails
-when the upgrade reaches `n8n_helm_timeout` (600 seconds by default) and Helm
-rolls the release back. The CA is part of the release, so the rollback also
-restores the previous CA, and pods recreated after the rollback start with
-it. No further apply is needed to recover. Applying the previous bundle file
-again afterwards produces no change. The terraform-azurerm-n8n module, which
-delivers its CA the same way, verified this in a live test
-(n8n-io/terraform-azurerm-n8n#41); it has not been repeated on AWS.
+fail to connect, and the apply fails when the upgrade reaches
+`n8n_helm_timeout` (600 seconds by default). The CA is part of the release,
+so a Helm rollback also restores the previous CA, and pods recreated after
+the rollback start with it.
+
+- With `n8n_helm_atomic = false` (the default), the release is left failed
+  with the new CA. Recover by restoring the previous bundle file, or fixing
+  the new one, and applying again.
+- With `n8n_helm_atomic = true`, Helm rolls the release back by itself and
+  no further apply is needed. Applying the previous bundle file again
+  afterwards produces no change. The terraform-azurerm-n8n module, which
+  delivers its CA the same way, verified this in a live test
+  (n8n-io/terraform-azurerm-n8n#41); it has not been repeated on AWS.
+
+A CA change does not touch the database, so either way of rolling back is
+safe here.
 
 While the failing upgrade runs, workers stop processing the queue. The
 chart's worker readiness probe does not check the database connection, so a
 new worker counts as ready before it fails, and the healthy old worker is
-removed. This lasts until the rollback finishes and needs a chart change to
-fix (n8n-io/n8n-hosting#225). Webhook-processor pods, and main pods in the
+removed. This lasts until the release is rolled back or fixed, and needs a
+chart change to fix (n8n-io/n8n-hosting#225). Webhook-processor pods, and main pods in the
 default multi-main topology, keep serving from their old replicas. With a
 single main (`n8n_main_hpa_min_replicas = 1`) the main Deployment uses the
 `Recreate` strategy, so the old main stops before the new one fails and the
-editor is unavailable until the rollback. Roll out a new bundle in a non-production
+editor is unavailable until the rollback or fix. Roll out a new bundle in a non-production
 environment first, and at a time when a queue stall of up to
 `n8n_helm_timeout` is acceptable.
 
@@ -181,9 +189,10 @@ This only applies if you deployed from unreleased `main` between PR #165 and
 issue #178 with `db_postgresdb_ssl_ca_pem` set. That build delivered the CA through
 a module-managed ConfigMap, `n8n-postgres-ssl-ca`, mounted into the pods.
 The upgrade deletes that ConfigMap and moves the CA into the chart value in
-the same apply. If that one Helm upgrade fails, `atomic = true` rolls back to
-the previous release, whose pods still mount the deleted ConfigMap, and any
-pod that starts afterwards waits in `ContainerCreating`.
+the same apply. If that one Helm upgrade fails and the release is rolled
+back (by hand, or automatically with `n8n_helm_atomic = true`), the previous
+release's pods still mount the deleted ConfigMap, and any pod that starts
+afterwards waits in `ContainerCreating`.
 
 - Run this upgrade while you can watch the apply finish.
 - If it rolls back, recreate the ConfigMap the previous release mounts, then

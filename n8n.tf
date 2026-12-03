@@ -333,7 +333,7 @@ resource "kubernetes_secret" "n8n" {
     # required secretKeyRefs (n8n.coreSecretsEnv). Terraform updates this
     # Secret before helm_release.n8n, and a Helm rollback does not restore a
     # Terraform-owned Secret, so without them any chart 1.x pod that starts
-    # while upgrading from 0.6.0 (scale-up, eviction, or an atomic rollback
+    # while upgrading from 0.6.0 (scale-up, eviction, or a Helm rollback
     # to the 1.x revision) stays in CreateContainerConfigError. Written on
     # the same path 0.6.0 wrote them (the module owns the encryption key),
     # with the same values. Remove once rolling back to a chart 1.x release
@@ -640,16 +640,12 @@ locals {
     # fails at execution time instead of at edit time.
     var.n8n_custom_extensions_path == null ? {} : { N8N_CUSTOM_EXTENSIONS = var.n8n_custom_extensions_path },
     # n8n defaults that n8n 3.0 changed. n8n 2.x warned on every pod start
-    # that these four would move, and n8n 3.0 moved them.
-    #
-    # Only the task timeout is emitted unconditionally, because only its
-    # change is a pure functional regression: n8n 3.0 dropped the default
-    # from 300 to 60, which aborts every Code node task running longer than
-    # a minute. Pinning it means an upgrade cannot move it silently. The
-    # runner applies the limit too, so local.n8n_env_task_runner sets the
-    # same value in env.taskRunner. See
-    # var.n8n_task_runner_timeout for why the other three are not pinned.
-    { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) },
+    # that these four would move, and n8n 3.0 moved them. Each is emitted
+    # only when set, so n8n's own default applies otherwise (see the comment
+    # above var.n8n_task_runner_timeout). The runner applies the task timeout
+    # too, so local.n8n_env_task_runner carries the same value in
+    # env.taskRunner.
+    var.n8n_task_runner_timeout == null ? {} : { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) },
     var.n8n_unverified_packages_enabled == null ? {} : { N8N_UNVERIFIED_PACKAGES_ENABLED = tostring(var.n8n_unverified_packages_enabled) },
     var.n8n_compression_max_decompressed_size_bytes == null ? {} : { N8N_COMPRESSION_NODE_MAX_DECOMPRESSED_SIZE_BYTES = tostring(var.n8n_compression_max_decompressed_size_bytes) },
     var.n8n_compression_max_zip_entries == null ? {} : { N8N_COMPRESSION_NODE_MAX_ZIP_ENTRIES = tostring(var.n8n_compression_max_zip_entries) },
@@ -780,12 +776,28 @@ locals {
   )
 
   # env.taskRunner: reaches the task runner sidecar only. env.shared does not
-  # reach it. n8n 3.0 lowered the task timeout default from 300 to 60 seconds,
-  # and the runner applies the limit as well as n8n, so pinning
+  # reach it. The runner applies the task timeout as well as n8n, so setting
   # N8N_RUNNERS_TASK_TIMEOUT in env.shared alone would leave the runner on
-  # 60. Always emitted, like the env.shared entry; the map is inert when task
-  # runners are disabled, because there is no runner container to load it.
-  n8n_env_task_runner = { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) }
+  # n8n's default. Emitted only when n8n_task_runner_timeout is set, like
+  # the env.shared entry; the map is inert when task runners are disabled,
+  # because there is no runner container to load it.
+  n8n_env_task_runner = var.n8n_task_runner_timeout == null ? {} : { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) }
+
+  # helm_release.n8n's executions.pruning value, a local so the tests and
+  # tests/scripts/check-main-chart.sh can read exactly what the module sends.
+  # The chart renders enabled as EXECUTIONS_DATA_PRUNE and fails on a
+  # duplicate, so n8n_pruning_enabled is the only way to turn pruning off.
+  # maxAge and maxCount are sent either way and have no effect while pruning
+  # is off. The hard-delete buffer and intervals are the chart's own
+  # defaults, fixed here so a chart default change cannot move them.
+  n8n_pruning_values = {
+    enabled            = var.n8n_pruning_enabled
+    maxAge             = var.n8n_pruning_max_age
+    maxCount           = var.n8n_pruning_max_count
+    hardDeleteBuffer   = 1
+    hardDeleteInterval = 15
+    softDeleteInterval = 60
+  }
 }
 
 locals {
@@ -1188,14 +1200,7 @@ locals {
         saveOnProgress       = var.n8n_executions_data_save_on_progress
         saveManualExecutions = var.n8n_executions_data_save_manual_executions
       }
-      pruning = {
-        enabled            = true
-        maxAge             = var.n8n_pruning_max_age
-        maxCount           = var.n8n_pruning_max_count
-        hardDeleteBuffer   = 1
-        hardDeleteInterval = 15
-        softDeleteInterval = 60
-      }
+      pruning = local.n8n_pruning_values
     }
 
     config = {
@@ -1431,8 +1436,14 @@ resource "helm_release" "n8n" {
   namespace       = local.namespace_name
   wait            = true
   timeout         = var.n8n_helm_timeout
-  atomic          = true
-  cleanup_on_fail = true
+  # Off by default (var.n8n_helm_atomic). A Helm rollback restores Kubernetes
+  # objects but not the database, so rolling back automatically after a newer
+  # n8n has migrated it can leave the older n8n on a schema it cannot run on.
+  # cleanup_on_fail follows atomic: with atomic off, deleting the objects a
+  # failed upgrade created would remove ConfigMaps and Secrets the
+  # already-updated Deployments reference.
+  atomic          = var.n8n_helm_atomic
+  cleanup_on_fail = var.n8n_helm_atomic
 
   values = [local.n8n_helm_values]
 

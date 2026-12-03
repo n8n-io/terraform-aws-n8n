@@ -324,11 +324,14 @@ typically one of:
   shows `entitlements=0` / an empty cert, even though the license key is
   correct and was working moments before.
 
-Because the Helm release is deployed with `atomic = true`, the failed
-rollout triggers an automatic rollback, and the rollback itself times out
-waiting for pods that never become ready. The release is left in
-`pending-rollback`, and any further `helm upgrade` or `terraform apply`
-fails immediately because Helm refuses to act on a release in that state.
+With `n8n_helm_atomic = true`, the failed rollout triggers an automatic
+rollback, and the rollback itself times out waiting for pods that never
+become ready. The release is left in `pending-rollback`, and any further
+`helm upgrade` or `terraform apply` fails immediately because Helm refuses
+to act on a release in that state. With `n8n_helm_atomic = false` (the
+default), the apply fails at `n8n_helm_timeout` and the release is left
+`failed` with the crash-looping pods in place; apply the fix below and
+apply again.
 
 ### Cause
 
@@ -390,7 +393,8 @@ You raised `n8n_main_hpa_min_replicas` from 1 to 2 or more, the new main pods
 crash-looped (typically `Your license does not allow for
 feat:multipleMainInstances` on a Business-tier key), and after about ten
 minutes `terraform apply` failed with `Upgrade failed: release n8n failed, and
-has been rolled back due to atomic being set`. Helm reports the rollback as
+has been rolled back due to atomic being set` (with `n8n_helm_atomic = true`,
+or after a manual `helm rollback`). Helm reports the rollback as
 `deployed` and `terraform plan` shows no changes, but the namespace does not
 match: `kubectl get deployment n8n-main` shows `replicas: 1` and `Recreate`,
 while `kubectl get rs` shows two active ReplicaSets, one still running two
@@ -401,7 +405,7 @@ twice.
 
 ### Cause
 
-The atomic rollback changed the replica count and the strategy at the same
+The rollback changed the replica count and the strategy at the same
 moment two ReplicaSets were active. Kubernetes' Deployment controller then
 treats every sync as a scaling event because the ReplicaSets'
 `deployment.kubernetes.io/desired-replicas` annotations are stale, and its

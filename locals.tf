@@ -761,8 +761,9 @@ locals {
   # merged into the database values in n8n.tf. Every chart 2.x this module
   # accepts renders it into its ConfigMap as DB_POSTGRESDB_SSL_CA, only inside `if database.ssl.enabled`,
   # and n8n passes that string to the TLS socket as PEM content. Keeping the
-  # CA inside the Helm release means a failed upgrade's atomic rollback
-  # restores the previous CA together with the pods, removing the CA is a
+  # CA inside the Helm release means a Helm rollback of a failed upgrade
+  # (automatic with n8n_helm_atomic = true) restores the previous CA together
+  # with the pods, removing the CA is a
   # Helm-only change with no separate object to delete first, and the chart's
   # checksum/config annotation rolls the pods when only the CA changes.
   #
@@ -815,17 +816,34 @@ locals {
   # prefix below. Keep in sync with local.n8n_env_shared in n8n.tf and the
   # chart values the module sets (database/redis/s3/multiMain/license/
   # secretRefs/webhook/editor).
+  #
+  # Each exact name carries a tag saying what else would catch a caller
+  # setting it, measured against chart 2.0.0 by setting the name in env.shared
+  # on top of the module's default values and running `helm template`:
+  #   [chart]  chart 2.0.0's n8n.validateEnv also rejects it, because the
+  #            chart computes the name itself. This guard moves the failure
+  #            from apply to plan and names the module input to use.
+  #   [module] the chart accepts it. Either the module writes it into
+  #            env.shared itself, so merge() would let the caller's value win
+  #            with no error anywhere, or (N8N_WORKER_POOL_NAME) it sets a
+  #            topology the module builds elsewhere. This guard is the only
+  #            protection.
+  # Re-run that check on every chart bump: a [chart] name the chart stops
+  # computing becomes [module] if the module writes it, or a candidate for
+  # removal if nothing does. The conditional names after the list are all
+  # [module]: the chart never computes them (N8N_CONCURRENCY_PRODUCTION_LIMIT
+  # is [chart] only in the n8n_worker_concurrency case described there).
   n8n_managed_env_names_base = concat([
     # Set by the module in env.shared or the n8n secret.
-    "N8N_ENCRYPTION_KEY",
-    "N8N_LOG_LEVEL",
-    "N8N_LOG_OUTPUT",
-    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS",
-    "N8N_METRICS",
-    "N8N_REINSTALL_MISSING_PACKAGES",
-    "N8N_COMMUNITY_PACKAGES_PREVENT_LOADING",
-    "N8N_COMMUNITY_PACKAGES_REGISTRY",
-    "N8N_CUSTOM_EXTENSIONS",
+    "N8N_ENCRYPTION_KEY",                     # [chart]
+    "N8N_LOG_LEVEL",                          # [module]
+    "N8N_LOG_OUTPUT",                         # [module]
+    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS",  # [module]
+    "N8N_METRICS",                            # [module]
+    "N8N_REINSTALL_MISSING_PACKAGES",         # [module]
+    "N8N_COMMUNITY_PACKAGES_PREVENT_LOADING", # [module]
+    "N8N_COMMUNITY_PACKAGES_REGISTRY",        # [module]
+    "N8N_CUSTOM_EXTENSIONS",                  # [module]
     # Owned by redis_key_prefix, which is the single source of truth for the
     # Redis namespace: it sets this, the chart's redis.prefix (QUEUE_BULL_PREFIX)
     # and the KEDA ScaledObject's listName together. QUEUE_BULL_PREFIX is
@@ -833,38 +851,37 @@ locals {
     # halves could be set independently, leaving n8n's pub/sub channel and
     # Bull's job keys under different namespaces, and KEDA watching a list
     # nothing writes to.
-    "N8N_REDIS_KEY_PREFIX",
-    # Owned by the four "n8n defaults scheduled to change" inputs. Listed even
-    # though three of them are only emitted when set: an env.shared override
-    # would move a limit the module deliberately leaves to n8n, or unpin the
-    # task timeout the module deliberately pins, without the input saying so.
-    # N8N_RUNNERS_TASK_TIMEOUT is already covered by the N8N_RUNNERS_ prefix
+    "N8N_REDIS_KEY_PREFIX", # [module]
+    # Owned by the four "n8n defaults that n8n 3.0 changed" inputs. Listed
+    # even though each is only emitted when set: an env.shared override would
+    # move a limit the module deliberately leaves to n8n without the input
+    # saying so. N8N_RUNNERS_TASK_TIMEOUT is already covered by the N8N_RUNNERS_ prefix
     # below and is not repeated here.
-    "N8N_UNVERIFIED_PACKAGES_ENABLED",
-    "N8N_COMPRESSION_NODE_MAX_DECOMPRESSED_SIZE_BYTES",
-    "N8N_COMPRESSION_NODE_MAX_ZIP_ENTRIES",
+    "N8N_UNVERIFIED_PACKAGES_ENABLED",                  # [module]
+    "N8N_COMPRESSION_NODE_MAX_DECOMPRESSED_SIZE_BYTES", # [module]
+    "N8N_COMPRESSION_NODE_MAX_ZIP_ENTRIES",             # [module]
     # WEBHOOK_URL is deliberately absent: it is in n8n_deprecated_env_names.
     # N8N_WEBHOOK_URL is chart-owned (webhook.url, n8n.tf) and would fail the
     # render if set here regardless, but is kept in this list for the same
     # plan-time-over-apply-time reason as every other chart-owned entry below.
-    "N8N_WEBHOOK_URL",
-    "N8N_TEMPLATES_ENABLED",
-    "N8N_PERSONALIZATION_ENABLED",
-    "N8N_OTEL_ENABLED",
-    "N8N_OTEL_EXPORTER_OTLP_ENDPOINT",
-    "N8N_OTEL_EXPORTER_OTLP_HEADERS",
-    "N8N_OTEL_EXPORTER_SERVICE_NAME",
-    "N8N_OTEL_TRACES_SAMPLE_RATE",
-    "N8N_OTEL_TRACES_INCLUDE_NODE_SPANS",
-    "N8N_OTEL_TRACES_INJECT_OUTBOUND",
-    "N8N_OTEL_TRACES_PRODUCTION_ONLY",
-    "N8N_LOG_STREAMING_MANAGED_BY_ENV",
-    "N8N_LOG_STREAMING_DESTINATIONS",
+    "N8N_WEBHOOK_URL",                    # [chart]
+    "N8N_TEMPLATES_ENABLED",              # [module]
+    "N8N_PERSONALIZATION_ENABLED",        # [module]
+    "N8N_OTEL_ENABLED",                   # [module]
+    "N8N_OTEL_EXPORTER_OTLP_ENDPOINT",    # [module]
+    "N8N_OTEL_EXPORTER_OTLP_HEADERS",     # [module]
+    "N8N_OTEL_EXPORTER_SERVICE_NAME",     # [module]
+    "N8N_OTEL_TRACES_SAMPLE_RATE",        # [module]
+    "N8N_OTEL_TRACES_INCLUDE_NODE_SPANS", # [module]
+    "N8N_OTEL_TRACES_INJECT_OUTBOUND",    # [module]
+    "N8N_OTEL_TRACES_PRODUCTION_ONLY",    # [module]
+    "N8N_LOG_STREAMING_MANAGED_BY_ENV",   # [module]
+    "N8N_LOG_STREAMING_DESTINATIONS",     # [module]
     # Owned by var.n8n_execution_data_storage_mode. Listed even though the module
     # only emits it in "s3" mode: an env.shared override would flip execution
     # data onto S3 (or off it) without the input saying so, and in s3 mode
     # without a licensed n8n every pod refuses to start.
-    "N8N_EXECUTION_DATA_STORAGE_MODE",
+    "N8N_EXECUTION_DATA_STORAGE_MODE", # [module]
     # Owned by the module's executions.data block (n8n.tf). The chart renders
     # all four of its keys unconditionally, so an env.shared duplicate would
     # either fail the chart's own render (chart 2.0) or, on an older chart
@@ -878,10 +895,10 @@ locals {
     # (n8n_executions_data_save_on_success / _on_error / _on_progress /
     # _manual_executions), so every guarded name here has a supported knob and
     # none needs the env.shared path.
-    "EXECUTIONS_DATA_SAVE_ON_SUCCESS",
-    "EXECUTIONS_DATA_SAVE_ON_ERROR",
-    "EXECUTIONS_DATA_SAVE_ON_PROGRESS",
-    "EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS",
+    "EXECUTIONS_DATA_SAVE_ON_SUCCESS",        # [chart]
+    "EXECUTIONS_DATA_SAVE_ON_ERROR",          # [chart]
+    "EXECUTIONS_DATA_SAVE_ON_PROGRESS",       # [chart]
+    "EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS", # [chart]
     # Computed by chart 2.0 from the module's executions.timeout,
     # executions.timeoutMax and executions.pruning values (n8n.tf;
     # templates/_env.tpl), so n8n.validateEnv fails the render on an
@@ -892,31 +909,32 @@ locals {
     #   - EXECUTIONS_TIMEOUT / _MAX: n8n_execution_timeout / _max.
     #   - EXECUTIONS_DATA_MAX_AGE / _PRUNE_MAX_COUNT: n8n_pruning_max_age /
     #     n8n_pruning_max_count.
-    #   - EXECUTIONS_DATA_PRUNE, EXECUTIONS_DATA_HARD_DELETE_BUFFER and
+    #   - EXECUTIONS_DATA_PRUNE: n8n_pruning_enabled.
+    #   - EXECUTIONS_DATA_HARD_DELETE_BUFFER and
     #     EXECUTIONS_DATA_PRUNE_{HARD,SOFT}_DELETE_INTERVAL: fixed by the
-    #     module (pruning always on, 1 h buffer, 15 min / 60 min intervals).
+    #     module (1 h buffer, 15 min / 60 min intervals; local.n8n_pruning_values).
     # On chart 1.x the same names in config.extraEnv rendered as a second
     # container env entry that Kubernetes resolved last-wins, so a caller
     # could override them; chart 2.0 has no such path through env.shared.
-    "EXECUTIONS_TIMEOUT",
-    "EXECUTIONS_TIMEOUT_MAX",
-    "EXECUTIONS_DATA_PRUNE",
-    "EXECUTIONS_DATA_MAX_AGE",
-    "EXECUTIONS_DATA_PRUNE_MAX_COUNT",
-    "EXECUTIONS_DATA_HARD_DELETE_BUFFER",
-    "EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL",
-    "EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL",
+    "EXECUTIONS_TIMEOUT",                         # [chart]
+    "EXECUTIONS_TIMEOUT_MAX",                     # [chart]
+    "EXECUTIONS_DATA_PRUNE",                      # [chart]
+    "EXECUTIONS_DATA_MAX_AGE",                    # [chart]
+    "EXECUTIONS_DATA_PRUNE_MAX_COUNT",            # [chart]
+    "EXECUTIONS_DATA_HARD_DELETE_BUFFER",         # [chart]
+    "EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL", # [chart]
+    "EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL", # [chart]
     # Computed by chart 2.0 on every n8n container from
     # config.deploymentArtifact (default "helm-chart/<chart version>"), which
     # this module does not set. Tells n8n's telemetry which artefact installed
     # it; an env.shared duplicate fails the render.
-    "N8N_DEPLOYMENT_ARTIFACT",
+    "N8N_DEPLOYMENT_ARTIFACT", # [chart]
     # Rendered by the chart from module values (identity, topology, storage,
     # license). DB_*, QUEUE_*, N8N_RUNNERS_*, N8N_EXTERNAL_STORAGE_S3_*,
     # N8N_MULTI_MAIN_*, and AWS_* are covered by n8n_managed_env_prefixes.
-    "EXECUTIONS_MODE",
-    "N8N_DEFAULT_BINARY_DATA_MODE",
-    "N8N_LICENSE_ACTIVATION_KEY",
+    "EXECUTIONS_MODE",              # [chart]
+    "N8N_DEFAULT_BINARY_DATA_MODE", # [chart]
+    "N8N_LICENSE_ACTIVATION_KEY",   # [chart]
     # Owned by var.n8n_worker_pools. N8N_WORKER_POOLS_ENABLED is emitted only
     # when pools are declared, and N8N_WORKER_POOL_NAME is set per worker group
     # by the chart. Reached through env.shared (all pods), an override here
@@ -930,9 +948,9 @@ locals {
     # builds together, and pinning the chart's own worker deployment to a pool
     # through the escape hatch would leave those workers on a pool queue nothing
     # scales. See worker-pools.tf.
-    "N8N_WORKER_POOLS_ENABLED",
-    "N8N_WORKER_POOL_NAME",
-    "N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN",
+    "N8N_WORKER_POOLS_ENABLED",                # [module]
+    "N8N_WORKER_POOL_NAME",                    # [module]
+    "N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN", # [module]
     # N8N_HOST and N8N_PROTOCOL are deliberately absent, unlike chart 1.x:
     # kubernetes_secret.n8n (n8n.tf) still carries both for rollback to a
     # chart 1.x release, but chart 2.0 never reads them from it or from
@@ -945,15 +963,15 @@ locals {
     # N8N_PORT stays reserved: the chart now sets it on every n8n process
     # (service.port, n8n.tf's secretRefs-adjacent `service` block), so an
     # env.shared override of it fails the chart's own render regardless.
-    "N8N_PORT",
+    "N8N_PORT", # [chart]
     # Chart-owned since chart 2.0 (editor.url / webhook.url, n8n.tf), not a
     # literal env.shared entry the module writes itself as it was pre-2.0.
-    "N8N_EDITOR_BASE_URL",
-    "N8N_PROXY_HOPS",
-    "N8N_DISABLE_PRODUCTION_MAIN_PROCESS",
-    "TZ",
-    "N8N_DISABLED_MODULES",
-    "N8N_EXTERNAL_SECRETS_UPDATE_INTERVAL",
+    "N8N_EDITOR_BASE_URL",                  # [chart]
+    "N8N_PROXY_HOPS",                       # [module]
+    "N8N_DISABLE_PRODUCTION_MAIN_PROCESS",  # [chart]
+    "TZ",                                   # [chart]
+    "N8N_DISABLED_MODULES",                 # [module]
+    "N8N_EXTERNAL_SECRETS_UPDATE_INTERVAL", # [module]
     # Chart-rendered from redis.worker.timeout (values.yaml). Unlike the
     # three QUEUE_WORKER_* names above it, whose ConfigMap entries only
     # appear when their own redis.worker.* value is set, this key's entry
@@ -963,7 +981,7 @@ locals {
     # (n8n.validateEnv); this guard just moves that failure to plan time, with
     # a message pointing at var.n8n_graceful_shutdown_timeout, the supported
     # way to change this value.
-    "N8N_GRACEFUL_SHUTDOWN_TIMEOUT",
+    "N8N_GRACEFUL_SHUTDOWN_TIMEOUT", # [chart]
     ],
     # NODE_OPTIONS is reserved ONLY while n8n_node_max_old_space_size_mb is
     # set, unlike every entry above. The distinction matters because it is a
@@ -1054,7 +1072,13 @@ locals {
   ]
 
   # Whole env-var families the module/chart owns, matched by prefix so the guard
-  # stays correct when the chart adds new members. This intentionally fails
+  # stays correct when the chart adds new members. Each family is mixed in the
+  # [chart]/[module] sense above: chart 2.0.0 rejects the names it computes
+  # (DB_POSTGRESDB_HOST, QUEUE_BULL_REDIS_HOST, N8N_RUNNERS_MODE,
+  # N8N_EXTERNAL_STORAGE_S3_*, N8N_MULTI_MAIN_SETUP_ENABLED) but accepts the
+  # ones the module writes itself (DB_POSTGRESDB_POOL_SIZE,
+  # QUEUE_BULL_REDIS_KEEP_ALIVE, N8N_RUNNERS_TASK_TIMEOUT), which only this
+  # guard protects. This intentionally fails
   # closed: it also blocks DB_*/QUEUE_* *tuning* vars the module does not set
   # today (e.g. DB_LOGGING_ENABLED). If a caller has a genuine need for one, add
   # an exact-match carve-out rather than narrowing the prefix.

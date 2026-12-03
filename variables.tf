@@ -431,7 +431,7 @@ variable "n8n_encryption_key_secret_ref" {
 }
 
 variable "n8n_license_detach_floating_on_shutdown" {
-  description = "Whether n8n main pods detach their floating license entitlement on shutdown. Maps to N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN. n8n's upstream default is true, which is safe for a single main but breaks multi-main (n8n_main_hpa_min_replicas > 1, the module default): the leader main detaches on shutdown and zeroes the shared floating cert in the database, so any fresh main pod that starts as a follower reads the zeroed cert, fails the init-time license gate, and crash-loops — which can push a Helm release with atomic = true into a stuck pending-rollback state (see docs/troubleshooting.md and <https://github.com/n8n-io/terraform-aws-n8n/issues/49>). The module defaults this to false, overriding n8n's own default, because all mains share the same device fingerprint: a single floating seat is reused across restarts and nothing leaks. Set to true only to restore n8n's upstream behavior, and only for single-main deployments. On the single-main path (n8n_main_hpa_min_replicas = 1) this crash-loop cannot happen at all — there is no follower to race — so the default of false is harmless there too and is left in place for one uniform behavior regardless of topology."
+  description = "Whether n8n main pods detach their floating license entitlement on shutdown. Maps to N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN. n8n's upstream default is true, which is safe for a single main but breaks multi-main (n8n_main_hpa_min_replicas > 1, the module default): the leader main detaches on shutdown and zeroes the shared floating cert in the database, so any fresh main pod that starts as a follower reads the zeroed cert, fails the init-time license gate, and crash-loops — which can push a Helm release with atomic on (n8n_helm_atomic = true) into a stuck pending-rollback state (see docs/troubleshooting.md and <https://github.com/n8n-io/terraform-aws-n8n/issues/49>). The module defaults this to false, overriding n8n's own default, because all mains share the same device fingerprint: a single floating seat is reused across restarts and nothing leaks. Set to true only to restore n8n's upstream behavior, and only for single-main deployments. On the single-main path (n8n_main_hpa_min_replicas = 1) this crash-loop cannot happen at all — there is no follower to race — so the default of false is harmless there too and is left in place for one uniform behavior regardless of topology."
   type        = bool
   default     = false
 }
@@ -1107,6 +1107,13 @@ variable "n8n_helm_timeout" {
   }
 }
 
+variable "n8n_helm_atomic" {
+  description = "Whether a failed n8n Helm upgrade rolls itself back. Sets both atomic and cleanup_on_fail on the n8n helm_release. Defaults to false, which matches the n8n chart's own upgrade guide: a failed upgrade fails the apply and leaves the release as it is, for you to inspect and then fix forward or roll back by hand (see docs/upgrading-n8n.md#rolling-back). An automatic rollback restores the previous Kubernetes objects but never the database, so once a newer n8n has migrated it, rolling back can start the older n8n against a schema it cannot run on (n8n 3.0's first start is one such one-way migration). Set to true to have Helm roll back any upgrade that does not become ready within n8n_helm_timeout, and to delete the objects a failed upgrade created. Only the n8n release is affected: the cluster controller releases (LBC, Cluster Autoscaler, metrics-server, KEDA) stay atomic."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "n8n_timezone" {
   description = "Timezone for n8n (e.g. UTC, America/New_York, Europe/London)"
   type        = string
@@ -1585,6 +1592,13 @@ variable "n8n_execution_concurrency_limit" {
     condition     = var.n8n_worker_concurrency != null ? var.n8n_execution_concurrency_limit == -1 : true
     error_message = "n8n_worker_concurrency and n8n_execution_concurrency_limit both set each worker's concurrency when n8n_worker_concurrency is non-null: n8n uses n8n_execution_concurrency_limit (executions.concurrency.productionLimit) and ignores n8n_worker_concurrency (queueMode.workerConcurrency) whenever this is not -1, and chart 2.0 fails the Helm render outright when both are set in queue mode. Leave n8n_execution_concurrency_limit at -1 while n8n_worker_concurrency is set, or clear n8n_worker_concurrency (leave it null) to control concurrency through n8n_execution_concurrency_limit instead."
   }
+}
+
+variable "n8n_pruning_enabled" {
+  description = "Whether n8n prunes old execution records. Maps to the chart's executions.pruning.enabled (EXECUTIONS_DATA_PRUNE). When true (the default), n8n deletes executions older than n8n_pruning_max_age or beyond n8n_pruning_max_count. Set to false to keep every execution, for example while an audit or migration needs the full history; the database (and, with n8n_execution_data_storage_mode = \"s3\", the bucket) then grows without bound. EXECUTIONS_DATA_PRUNE cannot be set through n8n_extra_env, because the chart computes it from this value and fails the render on a duplicate."
+  type        = bool
+  default     = true
+  nullable    = false
 }
 
 variable "n8n_pruning_max_age" {
@@ -3272,30 +3286,27 @@ variable "n8n_community_packages_prevent_loading" {
   default     = false
 }
 
-# n8n defaults scheduled to change
-# n8n warns on every pod start that the defaults behind these four variables will
-# be reduced or flipped in a future version, and asks operators to set them
-# explicitly to keep the current behavior (see DeprecationService in
-# packages/cli/src/deprecation/deprecation.service.ts). The warnings fire because
-# nothing sets the variables, not because setting them is wrong.
+# n8n defaults that n8n 3.0 changed
+# n8n 2.x warned on every pod start that the defaults behind these four variables
+# would be reduced or flipped in a future version, and asked operators to set
+# them explicitly to keep the n8n 2.x behavior (see DeprecationService in
+# packages/cli/src/deprecation/deprecation.service.ts).
 #
-# Only the task timeout is pinned by default here. Its change is a pure
-# functional regression: nothing about a five-minute Code node task becomes
-# unsafe, it simply stops working. The other three are n8n deliberately
-# tightening a security posture (unverified packages, and two zip-bomb limits on
-# the Compression node), so this module leaves them at whatever n8n decides and
-# exposes the lever rather than freezing the weaker value on every deployment's
-# behalf. Setting one of them is an operator saying "my workflows need this",
-# which is a claim the module cannot make for them.
+# n8n 3.0 made those changes, and all four default to null: the module
+# leaves them at whatever n8n decides and exposes the lever rather than freezing
+# n8n 2.x's value on every deployment's behalf. Setting one of them is an
+# operator saying "my workflows need this", which is a claim the module cannot
+# make for them. The task timeout used to be pinned at 300 here; it follows n8n
+# now, like the other three, so callers who need longer Code node tasks set it.
 
 variable "n8n_task_runner_timeout" {
-  description = "Seconds a Code node task may run in a task runner before n8n aborts it. Maps to N8N_RUNNERS_TASK_TIMEOUT, set in both env.shared (every n8n container) and env.taskRunner (the runner sidecar), because n8n and the runner each apply the limit. Not to be confused with n8n_task_runner_request_timeout, which is how long n8n waits for a runner to *accept* a task rather than how long the task may then run. Defaults to 300, n8n 2.x's default, and the module sets it explicitly rather than omitting it: n8n 3.0 lowered its own default to 60, which would abort any Code node task running longer than a minute. Pinning it here means an n8n upgrade cannot move it silently. Set it to 60 to adopt n8n 3.0's default, or raise it for genuinely long-running tasks."
+  description = "Seconds a Code node task may run in a task runner before n8n aborts it. Maps to N8N_RUNNERS_TASK_TIMEOUT, set in both env.shared (every n8n container) and env.taskRunner (the runner sidecar), because n8n and the runner each apply the limit. Not to be confused with n8n_task_runner_request_timeout, which is how long n8n waits for a runner to *accept* a task rather than how long the task may then run. Defaults to null, which omits the variable so n8n's own default applies: 60 seconds on n8n 3.x. Earlier module versions pinned 300, n8n 2.x's default for JavaScript tasks; set 300 to keep that, or raise it for genuinely long-running tasks."
   type        = number
-  default     = 300
+  default     = null
 
   validation {
-    condition     = var.n8n_task_runner_timeout > 0
-    error_message = "n8n_task_runner_timeout must be greater than 0 seconds."
+    condition     = var.n8n_task_runner_timeout == null ? true : var.n8n_task_runner_timeout > 0
+    error_message = "n8n_task_runner_timeout must be greater than 0 seconds, or null to use n8n's default."
   }
 }
 
@@ -3518,7 +3529,7 @@ variable "n8n_extra_env" {
         anytrue([for p in local.n8n_managed_env_prefixes : startswith(e.name, p)])
       )
     ])
-    error_message = "n8n_extra_env must not set module-managed variables. Reserved: any name starting with one of ${join(", ", local.n8n_managed_env_prefixes)} (connection/queue/runner/storage/topology/AWS families), plus the exact names ${join(", ", local.n8n_managed_env_names)}. These either feed this module's own env.shared merge(), which resolves a duplicate key last-wins, or are computed by the chart itself, whose render fails outright on a collision (chart 2.0's n8n.validateEnv). Use the dedicated module inputs (e.g. n8n_log_level, n8n_metrics_enabled) instead. For execution timeouts and pruning use n8n_execution_timeout, n8n_execution_timeout_max, n8n_pruning_max_age and n8n_pruning_max_count; EXECUTIONS_DATA_PRUNE and the hard-delete buffer and intervals are fixed by the module on chart 2.0."
+    error_message = "n8n_extra_env must not set module-managed variables. Reserved: any name starting with one of ${join(", ", local.n8n_managed_env_prefixes)} (connection/queue/runner/storage/topology/AWS families), plus the exact names ${join(", ", local.n8n_managed_env_names)}. These either feed this module's own env.shared merge(), which resolves a duplicate key last-wins, or are computed by the chart itself, whose render fails outright on a collision (chart 2.0's n8n.validateEnv). Use the dedicated module inputs (e.g. n8n_log_level, n8n_metrics_enabled) instead. For execution timeouts and pruning use n8n_execution_timeout, n8n_execution_timeout_max, n8n_pruning_enabled, n8n_pruning_max_age and n8n_pruning_max_count; the hard-delete buffer and intervals are fixed by the module on chart 2.0."
   }
 
   validation {
@@ -3964,7 +3975,7 @@ variable "n8n_worker_extra_env" {
         anytrue([for p in local.n8n_managed_env_prefixes : startswith(e.name, p)])
       )
     ])
-    error_message = "n8n_worker_extra_env must not set module-managed variables. Reserved: any name starting with one of ${join(", ", local.n8n_managed_env_prefixes)}, plus the exact names ${join(", ", local.n8n_managed_env_names)}. Use the dedicated module inputs instead. For execution timeouts and pruning use n8n_execution_timeout, n8n_execution_timeout_max, n8n_pruning_max_age and n8n_pruning_max_count; EXECUTIONS_DATA_PRUNE and the hard-delete buffer and intervals are fixed by the module on chart 2.0."
+    error_message = "n8n_worker_extra_env must not set module-managed variables. Reserved: any name starting with one of ${join(", ", local.n8n_managed_env_prefixes)}, plus the exact names ${join(", ", local.n8n_managed_env_names)}. Use the dedicated module inputs instead. For execution timeouts and pruning use n8n_execution_timeout, n8n_execution_timeout_max, n8n_pruning_enabled, n8n_pruning_max_age and n8n_pruning_max_count; the hard-delete buffer and intervals are fixed by the module on chart 2.0."
   }
 
   validation {

@@ -267,9 +267,11 @@ and `2.0.0`, not only a `values.yaml` diff.
 - The chart now renders `hpa.webhookProcessor` whenever it is enabled and
   KEDA does not scale webhook processors. The module sends `enabled = false`,
   because `scaling.tf` owns an HPA of the same name.
-- n8n 3.0 lowers the task timeout default to 60 seconds and the runner
-  applies it too, so the module pins `N8N_RUNNERS_TASK_TIMEOUT` in
-  `env.taskRunner` as well as `env.shared`.
+- The runner sidecar applies the task timeout as well as n8n, and
+  `env.shared` does not reach it, so when `n8n_task_runner_timeout` is set the
+  module sends `N8N_RUNNERS_TASK_TIMEOUT` in `env.taskRunner` as well as
+  `env.shared`. It defaults to `null`, which sends neither, so n8n 3.0's own
+  default (60 seconds) applies.
 - The chart no longer sets `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS` or
   `N8N_NATIVE_PYTHON_RUNNER`; both move to the module's deprecated-name list.
 

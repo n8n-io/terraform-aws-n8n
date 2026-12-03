@@ -369,6 +369,30 @@ whenever the chart itself renders Postgres SSL settings (chart major `>= 2`,
 regardless of repository or prerelease suffix — see
 [docs/versioning.md](./versioning.md)).
 
+**What changes for you, at a glance.** Each item is covered in detail below.
+
+- **n8n moves to 3.x, and its database migration is one-way.** Back up
+  first. See **n8n 3.0**.
+- **A failed upgrade no longer rolls itself back** (`n8n_helm_atomic`,
+  default `false`). See **Failed upgrades no longer roll back by
+  themselves**.
+- **Code node tasks stop after 60 seconds**, n8n 3.0's default, instead of
+  the 300 the module used to pin. Set `n8n_task_runner_timeout = 300` to keep
+  the old limit. See **n8n 3.0**.
+- **Workers run 10 executions at a time**, not 100. Set
+  `n8n_execution_concurrency_limit = 100` to keep the old value. See
+  **Concurrency change**.
+- **Pruning can only be turned off with `n8n_pruning_enabled = false`**, not
+  through `n8n_extra_env`. See **`n8n_extra_env` / `n8n_worker_extra_env`
+  users**.
+- **The task runner token moves to its own Secret**,
+  `n8n-task-runner-token`. See **Task runner token Secret**.
+- **`n8n_task_runner_python_enabled` is deprecated**; `false` fails the
+  plan. See **n8n 3.0**.
+- **`n8n_extra_env` rejects more names**, no longer expands `$(VAR)`, and
+  its values become readable from ConfigMaps. See **`n8n_extra_env` /
+  `n8n_worker_extra_env` users**.
+
 **n8n 3.0.** The chart's default image is n8n `3.4.1`. n8n 3.0 changes the
 database on its first start, and n8n 2.x cannot run against it afterwards, so
 going back means restoring a backup. Before you apply:
@@ -380,16 +404,20 @@ going back means restoring a backup. Before you apply:
 2. Back up the database, and keep the encryption key with the backup. See
    [Rolling back](#rolling-back).
 3. Check the n8n 3.0 changes below that the module does not handle for you.
+4. If your database is large, consider raising `n8n_helm_timeout` for this
+   apply: n8n 3.0 runs its migrations when the first main pod starts, and
+   the apply fails if the release is not ready within the timeout.
 
 What n8n 3.0 changes, and what the module does about it:
 
-- **Code node task timeout** drops from 300 to 60 seconds. The module already
-  pins `n8n_task_runner_timeout` (default `300`), and now sets it on the task
-  runner sidecar too, because the runner applies the limit as well. This
-  keeps JavaScript tasks at their n8n 2.x limit, but raises Python tasks,
-  which stopped at 60 seconds in n8n 2.x, to 300. Set
-  `n8n_task_runner_timeout = 60` to keep Python at 60, which also limits
-  JavaScript to 60.
+- **Code node task timeout** drops from 300 to 60 seconds for JavaScript
+  tasks; Python tasks already stopped at 60 in n8n 2.x. Earlier module
+  versions pinned `n8n_task_runner_timeout` at `300`. It now defaults to
+  `null`, so n8n's own 60 seconds applies, and a Code node task that runs
+  longer than a minute fails. Set `n8n_task_runner_timeout = 300` to keep
+  the JavaScript limit you had, which also raises Python to 300. When it is
+  set, the module sends it to the task runner sidecar too, because the
+  runner applies the limit as well.
 - **Compression node limits** drop to 256 MiB decompressed and 1,000 archive
   entries, and **unverified community packages** are no longer installed or
   loaded. The module leaves these to n8n. To keep the n8n 2.x behavior, set
@@ -451,6 +479,20 @@ itself, from chart `1.16.0` with n8n `2.43.5` to chart `2.0.0` with n8n
 and existing workflows ran. A Helm rollback was tested only on
 `2.0.0-rc.1` with n8n 2.x, before any n8n 3.x pod had started.
 
+**Failed upgrades no longer roll back by themselves.** `n8n_helm_atomic` is
+new and defaults to `false`. Earlier module versions always ran the n8n Helm
+release with `atomic = true` and `cleanup_on_fail = true`, so an upgrade that
+was not ready within `n8n_helm_timeout` was rolled back automatically. That
+rollback restores Kubernetes objects but not the database, so once n8n 3.x
+has started it would bring n8n 2.x pods back on a database they cannot run
+on. Now a failed upgrade fails the apply and leaves the release as it is.
+Inspect it, then fix the cause and apply again, or follow
+[Rolling back](#rolling-back). This matches the n8n chart's own upgrade
+guide. Do not set `n8n_helm_atomic = true` for this upgrade. Once you are
+on n8n 3.x, you can set it to `true` to get the old behavior back for
+upgrades that carry no one-way migration. The flag covers the n8n release
+only; the cluster controller releases stay atomic.
+
 **Every n8n pod rolls once**, the same as any chart version bump: the
 chart's `helm.sh/chart` label and the rendered env shape both change, so
 main, worker, and webhook-processor pods all get new pod templates in one
@@ -467,7 +509,7 @@ The module-managed Secret keeps writing those three keys, with the same
 values as before. Terraform updates the Secret before the Helm release, and
 a Helm rollback does not restore a Secret that Terraform owns. Without the
 keys, a chart `1.x` main or webhook pod that starts during the upgrade
-(scale-up or eviction) or after an atomic rollback to the `1.x` revision
+(scale-up or eviction) or after a Helm rollback to the `1.x` revision
 would stay in `CreateContainerConfigError`. If you use
 `n8n_encryption_key_secret_ref`, keep those three keys in your own Secret
 for the same reason until you no longer need to roll back to chart `1.x`.
@@ -537,15 +579,16 @@ which changes three things:
     `n8n_execution_timeout` and `n8n_execution_timeout_max`.
   - `EXECUTIONS_DATA_MAX_AGE` and `EXECUTIONS_DATA_PRUNE_MAX_COUNT`: use
     `n8n_pruning_max_age` and `n8n_pruning_max_count`.
-  - `EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_HARD_DELETE_BUFFER`,
+  - `EXECUTIONS_DATA_PRUNE`: use `n8n_pruning_enabled`. **If you set
+    `EXECUTIONS_DATA_PRUNE = "false"`, replace it with
+    `n8n_pruning_enabled = false` in the same change.** Removing it without
+    that turns pruning on: the next start deletes executions older than
+    `n8n_pruning_max_age` or beyond `n8n_pruning_max_count`.
+  - `EXECUTIONS_DATA_HARD_DELETE_BUFFER`,
     `EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL` and
-    `EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL`: fixed by the module
-    (pruning on, 1 hour buffer, 15 and 60 minute intervals). There is no
-    input for these; remove the entries. **If you set
-    `EXECUTIONS_DATA_PRUNE = "false"`, removing it turns pruning on:** the
-    next start deletes executions older than `n8n_pruning_max_age` or beyond
-    `n8n_pruning_max_count`. Raise those limits first, or stay on the
-    previous module version if you need pruning off.
+    `EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL`: fixed by the module at the
+    chart's defaults (1 hour buffer, 15 and 60 minute intervals). There is no
+    input for these; remove the entries.
   - `N8N_DEPLOYMENT_ARTIFACT`: set by the chart; remove the entry.
 
   `N8N_CONCURRENCY_PRODUCTION_LIMIT` is also rejected whenever
@@ -627,10 +670,10 @@ that window (crash, eviction, node drain) can stay in
 the Terraform-owned legacy Secret keys (see **Secret contract change**
 above), and a completed Helm rollback restores the chart-owned objects, so
 that part of the window closes either way. A Helm rollback does not restore
-the database. The module sets `atomic = true`, so a failed apply rolls the
-release back by itself, and once any n8n 3.x pod has started, that brings
-n8n 2.x pods back against a database they cannot run on. See
-[Rolling back](#rolling-back). Upgrade in a low-traffic window, and avoid
+the database: once any n8n 3.x pod has started, rolling the release back
+brings n8n 2.x pods back against a database they cannot run on. That is why
+`n8n_helm_atomic` now defaults to `false` (see **Failed upgrades no longer
+roll back by themselves** above). See [Rolling back](#rolling-back). Upgrade in a low-traffic window, and avoid
 node drains and node group updates until the release reports `deployed`.
 
 ## Before bumping
@@ -697,7 +740,7 @@ numbers longer.
 ## Bumping
 
 1. Set `n8n_image_tag`, any required `n8n_chart_version`, and, when using a custom application tag, the matching `n8n_task_runner_image_tag`.
-2. `terraform plan` and review the diff and warnings. `atomic = true` rolls back Kubernetes resources after a failed rollout, not PostgreSQL migrations.
+2. `terraform plan` and review the diff and warnings. A Helm rollback, automatic only with `n8n_helm_atomic = true`, rolls back Kubernetes resources after a failed rollout, not PostgreSQL migrations.
 3. `terraform apply`. Watch the main pods through the rollout:
 
    ```bash
@@ -720,14 +763,14 @@ First decide whether the database needs restoring. n8n 3.0 changes the database 
 
 When the database needs restoring:
 
-1. Stop every n8n writer before you restore, including n8n 2.x pods that an automatic `atomic` rollback brought back. Autoscalers scale a Deployment back up after `kubectl scale`, so first pause the worker ScaledObject (`kubectl -n <namespace> annotate scaledobject n8n-worker autoscaling.keda.sh/paused-replicas=0 --overwrite`) and delete the main and webhook-processor HPAs (`kubectl -n <namespace> delete hpa n8n-main n8n-webhook-processor`; Helm and Terraform recreate them on the next apply). Then scale the `n8n-main`, `n8n-worker` and `n8n-webhook-processor` Deployments to 0.
+1. Stop every n8n writer before you restore, including any n8n 2.x pods a Helm rollback brought back (by hand, or automatically with `n8n_helm_atomic = true`). Autoscalers scale a Deployment back up after `kubectl scale`, so first pause the worker ScaledObject (`kubectl -n <namespace> annotate scaledobject n8n-worker autoscaling.keda.sh/paused-replicas=0 --overwrite`) and delete the main and webhook-processor HPAs (`kubectl -n <namespace> delete hpa n8n-main n8n-webhook-processor`; Helm and Terraform recreate them on the next apply). Then scale the `n8n-main`, `n8n-worker` and `n8n-webhook-processor` Deployments to 0.
 2. Restore the database backup you took before the upgrade. Use the encryption key that the backup was taken with: n8n cannot decrypt the stored credentials with any other key.
 3. Continue with the steps below, which restart n8n 2.x.
 
 Then, in every case:
 
 1. Pin the module back to the release you upgraded from (`0.6.0` or earlier): the registry `version`, or the `ref` in a Git `source`. Restore the previous chart, application, and task-runner tags with it, then run `terraform init` so Terraform installs that module version. Do not add `-upgrade`, which can also move your providers.
-2. Restore that release's inputs. In particular, `n8n_execution_concurrency_limit` defaulted to `100` and `n8n_worker_concurrency` to `10` there. Inputs added in this release, such as `n8n_otel_exporter_otlp_headers_secret_ref`, do not exist in the older version.
+2. Restore that release's inputs. In particular, `n8n_execution_concurrency_limit` defaulted to `100` and `n8n_worker_concurrency` to `10` there. Inputs added in this release, such as `n8n_otel_exporter_otlp_headers_secret_ref`, `n8n_helm_atomic` and `n8n_pruning_enabled`, do not exist in the older version.
 3. If you use `n8n_encryption_key_secret_ref`, your own Secret must carry `N8N_HOST`, `N8N_PORT` and `N8N_PROTOCOL` as well as `N8N_ENCRYPTION_KEY`: chart `1.x` requires all four, and the module does not write them on that path. Without `n8n_encryption_key_secret_ref`, the module-managed Secret already carries all four.
 4. Run `terraform plan`, review it, and apply.
 
