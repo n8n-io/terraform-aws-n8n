@@ -79,12 +79,13 @@ render() {
       [[ "$repository" == oci://* ]] || ref=(n8n --repo "$repository")
       if ! helm pull "${ref[@]}" --version "$version" --untar --untardir "$chart_dir" >/dev/null 2> "$change.pull.err"; then
         rm -rf "$chart_dir"
-        # A `preview.` prerelease is the one version the module accepts on the
-        # caller's word alone (local.n8n_chart_renders_worker_pools), and the
-        # worker-pools run pins one that upstream has not published yet. That
-        # is the only absence tolerated; any other version missing from the
-        # registry is a broken pin and fails.
-        if [[ "$version" == *-preview.* ]] && grep -qi 'not found' "$change.pull.err"; then
+        # The root worker_pools run pins a `preview.` chart that upstream has
+        # not published yet. That run, failing on exactly that tag's missing
+        # manifest, is the only absence tolerated. Anything else (another run,
+        # a wrong repository, which GHCR answers with 403 denied, an
+        # unreachable registry, an auth failure) is a broken pin and fails.
+        if [[ "$label" == module/worker_pools && "$version" == *-preview.* && "$repository" == oci://* ]] \
+          && grep -qF "${repository#oci://}/n8n:$version: not found" "$change.pull.err"; then
           echo "SKIP: $label: chart $version is not published to $repository yet (see N8N_CHART_DIR to render against a local checkout)"
           skipped+=("$label")
         else

@@ -318,11 +318,14 @@ pin, and probes, the way `tests/defaults.tftest.hcl`'s
   sends to `helm_release.n8n` (`local.n8n_helm_values`, `n8n.tf`) against the
   chart version the release pins, with `helm template`. It matters because
   chart 2.0's values schema is strict: a retired, misspelt or misplaced key
-  fails the apply, and no mocked plan can see it (see the first "Known mock
-  provider limitations" bullet). Each target's `tests/helm-render.tftest.hcl`
-  pins the computed values the map reads (`override_resource` with
-  `override_during = plan`), which makes the planned `values` known; the
-  script renders every run in the file. Targets:
+  fails the apply, and an ordinary mocked plan leaves the values unknown
+  (see the first "Known mock provider limitations" bullet). Each target's
+  `tests/helm-render.tftest.hcl` pins everything the map reads that would
+  otherwise be unknown, which makes the planned `values` known: endpoints
+  and the Redis AUTH token with `override_resource` (`override_during =
+  plan`), the account ID with `override_data`, and in the examples
+  `module.vpc` with `override_module`. The script renders every run in the
+  file, and fails a run whose values are still unknown. Targets:
   - **The module root** is where coverage lives: one run per group of inputs
     that adds, removes or reshapes keys (single main, caller-managed
     Secrets and database, license certificate, Redis TLS and AUTH, external
@@ -401,11 +404,14 @@ file. Use `command = plan` unless you specifically need apply semantics.
 
 - **`helm_release.values` is unknown at plan time.** The values map reads
   attributes only AWS knows (the database and Redis endpoints, and the
-  generated Redis AUTH token once it is hashed into a pod annotation), so
-  under mocks the whole `yamlencode()` string is `(known after apply)` and a
-  `command = plan` test cannot assert on it. `tests/helm-render.tftest.hcl`
-  shows the way round it: pin those attributes with `override_resource` and
-  `override_during = plan`, and the values become known. That file exists to
+  generated Redis AUTH token once it is hashed into a pod annotation). In an
+  example whose module call has a `depends_on`, the account ID the S3 bucket
+  name embeds is deferred too. So under mocks the whole `yamlencode()` string
+  is `(known after apply)` and a `command = plan` test cannot assert on it.
+  `tests/helm-render.tftest.hcl` shows the way round it: pin those values
+  with `override_resource` / `override_data` (`override_during = plan`), or
+  `override_module` on whatever the `depends_on` waits for, and the values
+  become known. That file exists to
   feed `tests/scripts/check-helm-render.sh`, not to assert on values.
 - **`command = apply` under mocks fails ARN validation.** The AWS mock
   provider generates random strings for computed attributes. Resources that
