@@ -52,8 +52,9 @@ db_postgresdb_ssl_ca_pem              = file("${path.module}/us-east-1-bundle.pe
    neither changes an existing deployment's rendered Helm values at all.
 
 Because the CA is part of the Helm release, a CA change rolls the pods
-through the chart's own `checksum/config` annotation, and a failed upgrade's
-rollback restores the previous CA (see [AWS's CA rotation](#awss-ca-rotation)).
+through the chart's own `checksum/config` annotation, and rolling back a
+failed upgrade (by hand, or automatically with `n8n_helm_atomic = true`)
+restores the previous CA (see [AWS's CA rotation](#awss-ca-rotation)).
 
 ### Bundle size limit
 
@@ -139,26 +140,37 @@ validates the certificate chain, so a rotated CA changes nothing it checks.
 ### When a new bundle is wrong
 
 A bundle that does not cover the server's certificate makes every new pod
-fail to connect. The Helm release uses `atomic = true`, so the apply fails
-when the upgrade reaches `n8n_helm_timeout` (600 seconds by default) and Helm
-rolls the release back. The CA is part of the release, so the rollback also
-restores the previous CA, and pods recreated after the rollback start with
-it. No further apply is needed to recover. Applying the previous bundle file
-again afterwards produces no change. The terraform-azurerm-n8n module, which
-delivers its CA the same way, verified this in a live test
-(n8n-io/terraform-azurerm-n8n#41); it has not been repeated on AWS.
+fail to connect, and the apply fails when the upgrade reaches
+`n8n_helm_timeout` (600 seconds by default). The CA is part of the release,
+so a Helm rollback also restores the previous CA, and pods recreated after
+the rollback start with it.
+
+- With `n8n_helm_atomic = false` (the default), the release is left failed
+  with the new CA. Recover by restoring the previous bundle file, or fixing
+  the new one, and applying again.
+- With `n8n_helm_atomic = true`, Helm rolls the release back by itself and
+  no further apply is needed. Applying the previous bundle file again
+  afterwards produces no change. The terraform-azurerm-n8n module, which
+  delivers its CA the same way, verified this in a live test
+  (n8n-io/terraform-azurerm-n8n#41); it has not been repeated on AWS.
+
+A CA change does not touch the database, so either way of rolling back is
+safe here.
 
 While the failing upgrade runs, workers stop processing the queue. The
 chart's worker readiness probe does not check the database connection, so a
 new worker counts as ready before it fails, and the healthy old worker is
-removed. This lasts until the rollback finishes and needs a chart change to
-fix (n8n-io/n8n-hosting#225). Webhook-processor pods, and main pods in the
+removed. This lasts until the release is rolled back or fixed, and needs a
+chart change to fix (n8n-io/n8n-hosting#225). Webhook-processor pods, and main pods in the
 default multi-main topology, keep serving from their old replicas. With a
 single main (`n8n_main_hpa_min_replicas = 1`) the main Deployment uses the
 `Recreate` strategy, so the old main stops before the new one fails and the
-editor is unavailable until the rollback. Roll out a new bundle in a non-production
-environment first, and at a time when a queue stall of up to
-`n8n_helm_timeout` is acceptable.
+editor is unavailable until the rollback or fix. Roll out a new bundle in a
+non-production environment first, and at a time when a queue stall is
+acceptable. With `n8n_helm_atomic = true` the stall ends with the automatic
+rollback, after at most `n8n_helm_timeout`. With the default `false` it
+lasts until you fix or roll back the release, so watch the apply and be
+ready to act on a failure.
 
 ## Upgrading an existing deployment
 
@@ -181,9 +193,10 @@ This only applies if you deployed from unreleased `main` between PR #165 and
 issue #178 with `db_postgresdb_ssl_ca_pem` set. That build delivered the CA through
 a module-managed ConfigMap, `n8n-postgres-ssl-ca`, mounted into the pods.
 The upgrade deletes that ConfigMap and moves the CA into the chart value in
-the same apply. If that one Helm upgrade fails, `atomic = true` rolls back to
-the previous release, whose pods still mount the deleted ConfigMap, and any
-pod that starts afterwards waits in `ContainerCreating`.
+the same apply. If that one Helm upgrade fails and the release is rolled
+back (by hand, or automatically with `n8n_helm_atomic = true`), the previous
+release's pods still mount the deleted ConfigMap, and any pod that starts
+afterwards waits in `ContainerCreating`.
 
 - Run this upgrade while you can watch the apply finish.
 - If it rolls back, recreate the ConfigMap the previous release mounts, then
@@ -205,8 +218,9 @@ release are not affected.
 Setting `db_postgresdb_ssl_ca_pem` back to `null`, or setting
 `db_postgresdb_ssl_enabled = false`, removes `database.ssl` from the chart
 values. This is a Helm-only change: there is no separate Kubernetes object
-for Terraform to delete first, so a failed upgrade rolls back to a release
-that still carries the CA.
+for Terraform to delete first, so rolling back a failed upgrade (by hand, or
+automatically with `n8n_helm_atomic = true`) returns to a release that still
+carries the CA.
 
 ## PgBouncer topologies (`examples/large`)
 

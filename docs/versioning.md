@@ -267,9 +267,11 @@ and `2.0.0`, not only a `values.yaml` diff.
 - The chart now renders `hpa.webhookProcessor` whenever it is enabled and
   KEDA does not scale webhook processors. The module sends `enabled = false`,
   because `scaling.tf` owns an HPA of the same name.
-- n8n 3.0 lowers the task timeout default to 60 seconds and the runner
-  applies it too, so the module pins `N8N_RUNNERS_TASK_TIMEOUT` in
-  `env.taskRunner` as well as `env.shared`.
+- The runner sidecar applies the task timeout as well as n8n, and
+  `env.shared` does not reach it, so when `n8n_task_runner_timeout` is set the
+  module sends `N8N_RUNNERS_TASK_TIMEOUT` in `env.taskRunner` as well as
+  `env.shared`. It defaults to `null`, which sends neither, so n8n 3.0's own
+  default (60 seconds) applies.
 - The chart no longer sets `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS` or
   `N8N_NATIVE_PYTHON_RUNNER`; both move to the module's deprecated-name list.
 
@@ -294,17 +296,49 @@ n8n 3.0 changes the database on first start and n8n 2.x cannot run against
 it, so a rollback across that boundary needs a database restore; see
 [Upgrading n8n](./upgrading-n8n.md#moving-from-chart-1160-to-200).
 
+Verified live again on `examples/small` on 3 December 2026, with
+`n8n_helm_atomic` defaulting to `false` and `n8n_task_runner_timeout` to
+`null`. The upgrade from `0.6.0` (chart `1.16.0`, n8n `2.43.5`) to `2.0.0`
+(n8n `3.4.1`) passed the smoke test, including the Python runner, kept a
+credential decryptable, and left no `N8N_RUNNERS_TASK_TIMEOUT` in any
+ConfigMap or the runner's environment. Three more checks then ran on
+the same stack:
+
+- A failed upgrade (an image tag that does not exist) left the release
+  `failed` with nothing rolled back or deleted, and the previous pods kept
+  serving. Applying again with the tag fixed upgraded it, but the apply
+  ended with `Provider produced inconsistent result after apply` (see
+  [Troubleshooting](./troubleshooting.md#terraform-apply-provider-produced-inconsistent-result-after-fixing-a-failed-n8n-upgrade)).
+- A failed first install was not saved to state, and the next apply failed
+  with `cannot re-use a name that is still in use`
+  (hashicorp/terraform-provider-helm#1886). The `helm uninstall` recovery
+  in [Troubleshooting](./troubleshooting.md#terraform-apply-failed-first-install-of-n8n-then-cannot-re-use-a-name-that-is-still-in-use)
+  worked as written.
+- `n8n_pruning_enabled = false` reached the running main pod as
+  `EXECUTIONS_DATA_PRUNE=false`.
+
+On 4 December 2026 a second run in us-east-1 rehearsed the rollback from
+chart `2.0.0` (n8n 3.x) to `0.6.0` with a database restore, following
+[Upgrading n8n](./upgrading-n8n.md#rolling-back). Credentials and workflows
+survived and the plan was clean. It also found that the paused worker
+ScaledObject keeps `n8n-worker` at 0 replicas until the annotation is
+removed, which is now the last rollback step.
+
 **Still open after this pin:**
 
-- A rollback from chart `2.0.0` (n8n 3.x) back to the `0.6.0` line, with the
-  database restore described in
-  [Upgrading n8n](./upgrading-n8n.md#rolling-back), has not been rehearsed.
-  A Helm rollback was tested only on `2.0.0-rc.1` with n8n 2.x.
 - The startup license race: on a greenfield install, a webhook processor and
   a worker can each crash once at first start (`Could not activate license`)
   before main has activated the license, then recover.
 - Re-running the `examples/medium`/`examples/large` benchmarks. The current
   numbers are from a pre-release chart 2.0 build on n8n 2.x.
+- Two `hashicorp/helm` 3.3.0 bugs on the non-atomic path, both with a
+  documented workaround and no provider fix yet: a failed first install is
+  not saved to state
+  ([hashicorp/terraform-provider-helm#1886](https://github.com/hashicorp/terraform-provider-helm/issues/1886);
+  [recovery](./troubleshooting.md#terraform-apply-failed-first-install-of-n8n-then-cannot-re-use-a-name-that-is-still-in-use)),
+  and fixing forward after a failed upgrade ends with `Provider produced
+  inconsistent result after apply` although the upgrade succeeds
+  ([what to check](./troubleshooting.md#terraform-apply-provider-produced-inconsistent-result-after-fixing-a-failed-n8n-upgrade)).
 - Worker pools: `queueMode.workerGroups` is not in `2.0.0` either. It lives
   only on the chart's separate `preview/worker-pools` branch, which has not
   been rebased onto 2.0, so `n8n_worker_pools` cannot be deployed against any

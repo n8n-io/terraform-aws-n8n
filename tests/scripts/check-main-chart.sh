@@ -533,3 +533,32 @@ if ls "$tmp"/env-maps-all-doc-*.json >/dev/null 2>&1 \
   echo "FAIL: the chart must not render a webhook-processor HPA; scaling.tf owns it" >&2; exit 1
 fi
 echo "PASS: chart $chart_version, production limit in env.worker only, task timeout on the runner sidecar, no chart-owned webhook HPA"
+
+# The same maps at the module defaults, plus the pruning value
+# (local.n8n_pruning_values, sent as executions.pruning) with
+# n8n_pruning_enabled = false. n8n_task_runner_timeout defaults to null, so
+# no ConfigMap may carry N8N_RUNNERS_TASK_TIMEOUT and n8n's own default
+# applies; and the chart must render EXECUTIONS_DATA_PRUNE = "false" from the
+# value into the main pods' ConfigMap (chart 2.0 puts the executions.* names
+# in the per-component main and worker ConfigMaps), the only way to turn
+# pruning off now that n8n_extra_env cannot.
+console -var='n8n_pruning_enabled=false' \
+  <<< 'jsonencode({env={shared=nonsensitive(local.n8n_env_shared),worker=local.n8n_env_worker,taskRunner=local.n8n_env_task_runner},executions={pruning=local.n8n_pruning_values}})' \
+  > "$tmp/defaults-values.json"
+helm template n8n "$tmp/n8n" -f "$tmp/values.json" -f "$tmp/defaults-values.json" \
+  --set secretRefs.existingSecret=test-core \
+  --set license.enabled=true --set license.existingSecret.name=test-license \
+  --set queueMode.enabled=true --set webhookProcessor.enabled=true \
+  --set keda.enabled=true --set taskRunners.enabled=true \
+  --show-only templates/configmap.yaml > "$tmp/defaults-configmap.yaml"
+split_yaml_docs "$tmp/defaults-configmap.yaml" "$tmp/defaults-configmap-doc-"
+for doc in "$tmp"/defaults-configmap-doc-*; do
+  console <<< "jsonencode(yamldecode(file(\"$doc\")))" > "$doc.json"
+done
+jq -s -e 'map(.data // {} | has("N8N_RUNNERS_TASK_TIMEOUT")) | any | not' \
+  "$tmp"/defaults-configmap-doc-*.json >/dev/null \
+  || { echo "FAIL: with n8n_task_runner_timeout unset, no ConfigMap may carry N8N_RUNNERS_TASK_TIMEOUT" >&2; exit 1; }
+jq -s -e 'map(select(.metadata.name == "n8n-main")) | length == 1 and .[0].data.EXECUTIONS_DATA_PRUNE == "false"' \
+  "$tmp"/defaults-configmap-doc-*.json >/dev/null \
+  || { echo "FAIL: n8n_pruning_enabled = false must render EXECUTIONS_DATA_PRUNE = \"false\" in the n8n-main ConfigMap, where the pruning leader runs" >&2; exit 1; }
+echo "PASS: chart $chart_version, task timeout left to n8n by default, pruning off renders EXECUTIONS_DATA_PRUNE=false"

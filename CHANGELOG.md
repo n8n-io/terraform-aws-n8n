@@ -7,7 +7,66 @@ this project adheres to the stability contract in
 
 ## [Unreleased]
 
+### Upgrading from 0.6.x
+
+This release moves to n8n Helm chart `2.0.0` and, with `n8n_image_tag`
+unset, from n8n 2.x to n8n 3.x. Read
+[docs/upgrading-n8n.md](./docs/upgrading-n8n.md#moving-from-chart-1160-to-200)
+before you apply. The changes that need a decision or an action:
+
+- **n8n 3.0's database migration is one-way.** Run n8n's Migration Report
+  and back up the database, with its encryption key, before you apply.
+  Going back to n8n 2.x means restoring that backup.
+- **A failed upgrade no longer rolls itself back.** The new
+  `n8n_helm_atomic` defaults to `false`; earlier versions always ran the
+  n8n release with `atomic` and `cleanup_on_fail` on. A failed apply now
+  leaves the release as it is for you to fix forward or roll back by hand.
+  Keep it `false` for this upgrade: an automatic rollback would start n8n
+  2.x on a database n8n 3.x has already migrated. On a new install, a
+  failed first apply is not saved to state (a Helm provider bug), so the
+  next apply fails with `cannot re-use a name`; see
+  `docs/troubleshooting.md`.
+- **JavaScript Code node tasks stop after 60 seconds.**
+  `n8n_task_runner_timeout` now defaults to `null`, so n8n 3.0's own default
+  applies, instead of the `300` the module pinned. Python tasks already
+  stopped at 60 on n8n 2.x. Set `n8n_task_runner_timeout = 300` to keep it.
+- **Workers run 10 executions at a time instead of 100.**
+  `n8n_execution_concurrency_limit` now defaults to `-1`, and n8n's own
+  worker concurrency of `10` applies. Set
+  `n8n_execution_concurrency_limit = 100` to keep the old value. The
+  examples' benchmarks behind `10` were taken on n8n 2.x.
+- **Pruning is turned off with `n8n_pruning_enabled = false`.** Chart 2.0
+  rejects `EXECUTIONS_DATA_PRUNE` in `n8n_extra_env`. If you set it there,
+  move it to the new input in the same change, or pruning turns on and
+  deletes old executions on the next start.
+- **The task runner token moves to its own Secret,
+  `n8n-task-runner-token`.** The token value is unchanged. Repoint anything
+  outside the module that read it from the chart's old `n8n-task-runners`
+  Secret.
+- **`n8n_task_runner_python_enabled` is deprecated.** `false` now fails the
+  plan; use a runner image without Python instead.
+- **`n8n_extra_env` and `n8n_worker_extra_env` reject more names**, no
+  longer expand `$(VAR)` references, and their values become readable from
+  ConfigMaps in the n8n namespace.
+- **`n8n_image_tag` must be an n8n 3.x version or unset**; an n8n 2.x tag
+  fails the plan.
+
 ### Added
+
+- `n8n_helm_atomic` (bool, default `false`): sets `atomic` on the n8n
+  Helm release. Before this input it was always `true`, together with
+  `cleanup_on_fail`, which is now always `false`: it ran before the
+  rollback and deleted objects the updated Deployments referenced. On
+  `hashicorp/helm` 3.3.0, a failed first install with `atomic` off is not
+  saved to state (hashicorp/terraform-provider-helm#1886); the recovery is
+  in `docs/troubleshooting.md`, and `true` is safe for a first install onto a
+  new database (it does not undo anything n8n migrated in an existing one). See the upgrade note above and
+  [docs/upgrading-n8n.md](./docs/upgrading-n8n.md#rolling-back). The
+  cluster controller releases stay atomic.
+- `n8n_pruning_enabled` (bool, default `true`): turns n8n's execution
+  pruning on or off through the chart's `executions.pruning.enabled`. On
+  chart 2.0 this is the only way to turn pruning off, because the chart
+  computes `EXECUTIONS_DATA_PRUNE` itself and rejects it in `n8n_extra_env`.
 
 - `tests/scripts/check-webhook-routes.sh`, CI-gated as a new `webhook-routes`
   job (`task webhook-routes`): fails the build when
@@ -99,6 +158,16 @@ this project adheres to the stability contract in
 ### Changed
 
 - The module is now maintained by the n8n Enterprise Deployments team.
+- **`n8n_task_runner_timeout` now defaults to `null`** (was `300`). The
+  module then sends no `N8N_RUNNERS_TASK_TIMEOUT`, and n8n's own default
+  applies: 60 seconds on n8n 3.x. Set `300` to keep the old limit.
+- **The n8n Helm release is no longer atomic by default.** See
+  `n8n_helm_atomic` under Added. `docs/troubleshooting.md` and
+  `docs/postgresql-tls.md` now describe both settings.
+- The reserved names in `local.n8n_managed_env_names_base` are each tagged
+  `[chart]` (chart 2.0.0 also rejects it) or `[module]` (only the module's
+  plan-time guard does), with the `helm template` check to re-run on a
+  chart bump. Comments only; no change for callers.
 - **Breaking: this module's Helm values now target the n8n chart's 2.0
   input schema** (env as per-component maps,
   [n8n-io/n8n-hosting#250](https://github.com/n8n-io/n8n-hosting/pull/250);
@@ -129,12 +198,11 @@ this project adheres to the stability contract in
     `EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL`,
     `EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL` and
     `N8N_DEPLOYMENT_ARTIFACT` are now reserved. Use `n8n_execution_timeout`,
-    `n8n_execution_timeout_max`, `n8n_pruning_max_age` and
-    `n8n_pruning_max_count` instead. Pruning on/off and the hard-delete
-    buffer and intervals are fixed by the module and can no longer be
-    overridden. If you set `EXECUTIONS_DATA_PRUNE = "false"`, removing it
-    turns pruning on: raise `n8n_pruning_max_age` and `n8n_pruning_max_count`
-    first, or stay on the previous module version.
+    `n8n_execution_timeout_max`, `n8n_pruning_enabled`, `n8n_pruning_max_age`
+    and `n8n_pruning_max_count` instead. The hard-delete buffer and
+    intervals are fixed by the module and can no longer be overridden. If
+    you set `EXECUTIONS_DATA_PRUNE = "false"`, replace it with
+    `n8n_pruning_enabled = false` in the same change, or pruning turns on.
   - **`$(VAR)` references are no longer expanded.** Literal values now reach
     pods through ConfigMap data loaded with `envFrom`, and Kubernetes only
     expands `$(VAR)` in explicit `env[].value` entries. A value such as
@@ -255,9 +323,9 @@ this project adheres to the stability contract in
     which needs no annotation); `hpa.webhookProcessor` is sent as
     `enabled = false`, because chart `2.0.0` would otherwise render an HPA
     with the same name as the one in `scaling.tf` and fail the apply; and
-    `N8N_RUNNERS_TASK_TIMEOUT` is now also set in `env.taskRunner`, because
-    n8n 3.0 lowered its default to 60 seconds and the runner sidecar applies
-    the limit too, so `n8n_task_runner_timeout` reaches both.
+    `N8N_RUNNERS_TASK_TIMEOUT` is now also set in `env.taskRunner` when
+    `n8n_task_runner_timeout` is set, because the runner sidecar applies the
+    limit too, so the value reaches both.
   - **`n8n_task_runner_python_enabled` is deprecated.** Chart `2.0.0` removed
     `taskRunners.nativePythonRunner`: the runner image decides whether Python
     runs, and the default `n8nio/runners` image runs it. `true` (the default)

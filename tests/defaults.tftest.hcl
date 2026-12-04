@@ -11310,9 +11310,10 @@ run "worker_extra_env_rejects_concurrency_production_limit_name_when_limit_set" 
 }
 
 # ── Chart 2.0.0: task timeout in env.taskRunner ─────────────────────────────
-# n8n 3.0 lowered the task timeout default to 60 seconds, and the runner
-# applies it too. env.shared does not reach the runner sidecar, so the module
-# pins the same value in env.taskRunner.
+# The runner applies the task timeout as well as n8n, and env.shared does not
+# reach the runner sidecar, so when n8n_task_runner_timeout is set the module
+# sends the same value in env.taskRunner. Unset (the default), it sends
+# neither, and n8n's own default applies to both.
 # helm_release.n8n sends local.n8n_hpa_values as its hpa value, and
 # tests/scripts/check-main-chart.sh renders the same local against the chart.
 run "chart_webhook_processor_hpa_stays_off" {
@@ -11324,15 +11325,15 @@ run "chart_webhook_processor_hpa_stays_off" {
   }
 }
 
-run "task_runner_timeout_reaches_the_runner_sidecar" {
+run "task_runner_timeout_is_left_to_n8n_by_default" {
   command = plan
 
   assert {
     condition = (
-      local.n8n_env_task_runner["N8N_RUNNERS_TASK_TIMEOUT"] == "300" &&
-      local.n8n_env_shared["N8N_RUNNERS_TASK_TIMEOUT"] == "300"
+      !contains(keys(local.n8n_env_task_runner), "N8N_RUNNERS_TASK_TIMEOUT") &&
+      !contains(keys(local.n8n_env_shared), "N8N_RUNNERS_TASK_TIMEOUT")
     )
-    error_message = "N8N_RUNNERS_TASK_TIMEOUT must be pinned in both env.shared and env.taskRunner."
+    error_message = "With n8n_task_runner_timeout unset, N8N_RUNNERS_TASK_TIMEOUT must be in neither env.shared nor env.taskRunner, so n8n's own default applies."
   }
 }
 
@@ -11344,8 +11345,11 @@ run "task_runner_timeout_override_reaches_the_runner_sidecar" {
   }
 
   assert {
-    condition     = local.n8n_env_task_runner["N8N_RUNNERS_TASK_TIMEOUT"] == "900"
-    error_message = "n8n_task_runner_timeout must reach env.taskRunner."
+    condition = (
+      local.n8n_env_task_runner["N8N_RUNNERS_TASK_TIMEOUT"] == "900" &&
+      local.n8n_env_shared["N8N_RUNNERS_TASK_TIMEOUT"] == "900"
+    )
+    error_message = "n8n_task_runner_timeout must reach both env.shared and env.taskRunner."
   }
 }
 
@@ -11752,6 +11756,71 @@ run "chart_version_accepts_a_later_major" {
   assert {
     condition     = helm_release.n8n[0].version == "3.0.0"
     error_message = "n8n_chart_version must accept any chart major of 2 or higher."
+  }
+}
+
+# ── Helm atomic rollback (n8n_helm_atomic) ─────────────────────────────────
+# Off by default: a Helm rollback cannot undo a database migration, so an
+# automatic one after a newer n8n has migrated the database can leave the older
+# n8n on a schema it cannot run on. cleanup_on_fail is always off: it would
+# delete objects the updated Deployments reference, and with atomic on the
+# rollback removes them anyway.
+# These are top-level helm_release arguments, known at plan, unlike values.
+run "helm_atomic_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = helm_release.n8n[0].atomic == false && helm_release.n8n[0].cleanup_on_fail == false
+    error_message = "helm_release.n8n must default to atomic = false and cleanup_on_fail = false."
+  }
+
+  assert {
+    condition     = helm_release.n8n[0].wait == true
+    error_message = "helm_release.n8n must still wait for the rollout, so a failed upgrade fails the apply."
+  }
+}
+
+run "helm_atomic_true_turns_on_atomic_only" {
+  command = plan
+
+  variables {
+    n8n_helm_atomic = true
+  }
+
+  assert {
+    condition     = helm_release.n8n[0].atomic == true && helm_release.n8n[0].cleanup_on_fail == false
+    error_message = "n8n_helm_atomic = true must set atomic on helm_release.n8n and leave cleanup_on_fail off."
+  }
+}
+
+# ── Execution pruning (n8n_pruning_enabled) ─────────────────────────────────
+# Chart 2.0 computes EXECUTIONS_DATA_PRUNE from executions.pruning.enabled and
+# fails the render on a duplicate, so n8n_extra_env cannot turn pruning off.
+# helm_release.n8n sends local.n8n_pruning_values as executions.pruning, and
+# tests/scripts/check-main-chart.sh renders the same local against the chart.
+run "pruning_is_on_by_default" {
+  command = plan
+
+  assert {
+    condition = (
+      local.n8n_pruning_values.enabled == true &&
+      local.n8n_pruning_values.maxAge == 336 &&
+      local.n8n_pruning_values.maxCount == 10000
+    )
+    error_message = "Pruning must default to on, with n8n_pruning_max_age = 336 and n8n_pruning_max_count = 10000."
+  }
+}
+
+run "pruning_can_be_turned_off" {
+  command = plan
+
+  variables {
+    n8n_pruning_enabled = false
+  }
+
+  assert {
+    condition     = local.n8n_pruning_values.enabled == false
+    error_message = "n8n_pruning_enabled = false must reach executions.pruning.enabled."
   }
 }
 
@@ -12360,41 +12429,32 @@ run "iam_permissions_boundary_accepts_an_aws_managed_policy" {
   }
 }
 
-# ── n8n defaults scheduled to change ──────────────────────────────────────────
-# n8n warns on every pod start that four of its defaults will move in a future
-# version. The module pins one of them and exposes the other three, which is a
-# deliberate asymmetry: see the block comment above n8n_task_runner_timeout in
-# variables.tf.
-#
-# These runs assert on the inputs rather than on the rendered env list, for the
-# same reason the execution-data runs do: env.shared lives inside
-# helm_release.n8n.values, which is unknown at plan, so the emitted names are not
-# assertable under `command = plan`. The collision-guard runs below are what
-# prove the module considers these names its own.
+# ── n8n defaults that n8n 3.0 changed ─────────────────────────────────────────
+# n8n 3.0 moved four defaults that n8n 2.x warned about. The module leaves all
+# four to n8n and exposes each as a null-default input: see the block comment
+# above n8n_task_runner_timeout in variables.tf. The task timeout's env maps are
+# asserted in the env.taskRunner runs above; the collision-guard runs below are
+# what prove the module considers these names its own.
 
-run "task_runner_timeout_pins_n8ns_current_default" {
+run "task_runner_timeout_defaults_to_null" {
   command = plan
 
-  # 300 is n8n's own current default, so pinning it changes nothing today. That
-  # is the point: the value is emitted unconditionally, so when n8n drops its
-  # default to 60 an upgrade cannot silently abort every Code node task that
-  # runs longer than a minute.
   assert {
-    condition     = var.n8n_task_runner_timeout == 300
-    error_message = "n8n_task_runner_timeout must default to 300, n8n's current default, so an n8n upgrade cannot move it"
+    condition     = var.n8n_task_runner_timeout == null
+    error_message = "n8n_task_runner_timeout must default to null, so n8n's own task timeout (60 seconds on n8n 3.x) applies"
   }
 }
 
-run "task_runner_timeout_accepts_n8ns_future_default" {
+run "task_runner_timeout_accepts_the_old_module_default" {
   command = plan
 
   variables {
-    n8n_task_runner_timeout = 60
+    n8n_task_runner_timeout = 300
   }
 
   assert {
-    condition     = var.n8n_task_runner_timeout == 60
-    error_message = "n8n_task_runner_timeout must accept 60, so a caller can adopt n8n's future default early"
+    condition     = local.n8n_env_shared["N8N_RUNNERS_TASK_TIMEOUT"] == "300"
+    error_message = "n8n_task_runner_timeout must accept 300, so a caller can keep the timeout earlier module versions pinned"
   }
 }
 

@@ -107,6 +107,101 @@ terraform apply
 
 If the uninstall fails or leaves resources in `Terminating`, stop and resolve that before applying again.
 
+## `terraform apply`: `Provider produced inconsistent result` after fixing a failed n8n upgrade
+
+### Symptom
+
+An n8n upgrade failed, and the release was left `failed` (the default with
+`n8n_helm_atomic = false`). You fixed the cause and applied again. The apply
+ends with errors like the one below, on `.metadata.revision`,
+`.metadata.last_deployed` and `.values`:
+
+```text
+Error: Provider produced inconsistent result after apply
+
+When applying changes to module.n8n.helm_release.n8n, provider
+"provider[\"registry.terraform.io/hashicorp/helm\"]" produced an unexpected
+new value: .metadata.revision: was cty.NumberIntVal(3), but now
+cty.NumberIntVal(4).
+```
+
+### Cause
+
+`hashicorp/helm` 3.3.0 plans the release's `metadata` (revision, last
+deployed time, values) as unchanged when the release in state is `failed`,
+then returns the new values after the upgrade. Terraform reports the
+mismatch as a provider bug, but the upgrade has gone through and Terraform
+saves the real values.
+
+In live tests it happened when the fix put the configuration back to what
+the last good release had, for example restoring the previous image tag. A
+fix that also changed another value applied cleanly.
+
+### Fix
+
+Confirm the release is `deployed` and that Terraform sees nothing left to do:
+
+```bash
+helm history n8n -n <namespace>   # newest revision: deployed
+terraform plan                    # No changes
+```
+
+No further action is needed.
+
+## `terraform apply`: failed first install of n8n, then `cannot re-use a name that is still in use`
+
+### Symptom
+
+On a new deployment, the first `terraform apply` fails while installing the
+n8n release, typically on its readiness wait:
+
+```text
+Warning: Helm release created with warnings
+Helm release "n8n" was created but has a failed status. ...
+Error: Helm release error
+context deadline exceeded
+```
+
+The next `terraform apply` plans to create `helm_release.n8n` again and fails
+with `cannot re-use a name that is still in use`.
+
+### Cause
+
+`n8n_helm_atomic` defaults to `false`, so Helm keeps the failed release
+instead of uninstalling it. On `hashicorp/helm` 3.3.0, the version this
+module's lock files pin, a failed install is then not saved to Terraform
+state at all
+([hashicorp/terraform-provider-helm#1886](https://github.com/hashicorp/terraform-provider-helm/issues/1886)),
+so Terraform does not know the release exists. Provider 2.x saved it as
+tainted and replaced it on the next apply. Upgrades are not affected: the
+release is already in state.
+
+Common first-install failures are slow node scale-up and the startup
+license race, where a worker or webhook processor exits once with
+`Could not activate license` before the main pod activates it.
+
+### Fix
+
+Confirm the release is the failed first install, with a single revision:
+
+```bash
+helm history n8n -n <namespace>
+```
+
+Then fix the cause, uninstall it, and apply again. A first install has no
+older n8n or data to protect:
+
+```bash
+helm uninstall n8n -n <namespace> --wait --timeout 5m
+terraform apply
+```
+
+To avoid this on a new deployment, set `n8n_helm_atomic = true` for the
+first apply: Helm then uninstalls a failed install itself and the next apply
+starts clean. Set it back to `false` before an upgrade that crosses a
+one-way database migration (see
+[docs/upgrading-n8n.md](./upgrading-n8n.md#rolling-back)).
+
 ## Smoke test reports `HTTP 000` after a recent destroy + re-apply
 
 ### Symptom
@@ -324,11 +419,14 @@ typically one of:
   shows `entitlements=0` / an empty cert, even though the license key is
   correct and was working moments before.
 
-Because the Helm release is deployed with `atomic = true`, the failed
-rollout triggers an automatic rollback, and the rollback itself times out
-waiting for pods that never become ready. The release is left in
-`pending-rollback`, and any further `helm upgrade` or `terraform apply`
-fails immediately because Helm refuses to act on a release in that state.
+With `n8n_helm_atomic = true`, the failed rollout triggers an automatic
+rollback, and the rollback itself times out waiting for pods that never
+become ready. The release is left in `pending-rollback`, and any further
+`helm upgrade` or `terraform apply` fails immediately because Helm refuses
+to act on a release in that state. With `n8n_helm_atomic = false` (the
+default), the apply fails at `n8n_helm_timeout` and the release is left
+`failed` with the crash-looping pods in place; apply the fix below and
+apply again.
 
 ### Cause
 
@@ -390,7 +488,7 @@ You raised `n8n_main_hpa_min_replicas` from 1 to 2 or more, the new main pods
 crash-looped (typically `Your license does not allow for
 feat:multipleMainInstances` on a Business-tier key), and after about ten
 minutes `terraform apply` failed with `Upgrade failed: release n8n failed, and
-has been rolled back due to atomic being set`. Helm reports the rollback as
+has been rolled back due to atomic being set` (with `n8n_helm_atomic = true`). Helm reports the rollback as
 `deployed` and `terraform plan` shows no changes, but the namespace does not
 match: `kubectl get deployment n8n-main` shows `replicas: 1` and `Recreate`,
 while `kubectl get rs` shows two active ReplicaSets, one still running two
@@ -401,7 +499,7 @@ twice.
 
 ### Cause
 
-The atomic rollback changed the replica count and the strategy at the same
+The rollback changed the replica count and the strategy at the same
 moment two ReplicaSets were active. Kubernetes' Deployment controller then
 treats every sync as a scaling event because the ReplicaSets'
 `deployment.kubernetes.io/desired-replicas` annotations are stale, and its
