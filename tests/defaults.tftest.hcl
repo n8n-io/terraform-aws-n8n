@@ -11770,12 +11770,12 @@ run "helm_atomic_is_off_by_default" {
   command = plan
 
   assert {
-    condition     = helm_release.n8n.atomic == false && helm_release.n8n.cleanup_on_fail == false
+    condition     = helm_release.n8n[0].atomic == false && helm_release.n8n[0].cleanup_on_fail == false
     error_message = "helm_release.n8n must default to atomic = false and cleanup_on_fail = false."
   }
 
   assert {
-    condition     = helm_release.n8n.wait == true
+    condition     = helm_release.n8n[0].wait == true
     error_message = "helm_release.n8n must still wait for the rollout, so a failed upgrade fails the apply."
   }
 }
@@ -11788,7 +11788,7 @@ run "helm_atomic_true_turns_on_atomic_only" {
   }
 
   assert {
-    condition     = helm_release.n8n.atomic == true && helm_release.n8n.cleanup_on_fail == false
+    condition     = helm_release.n8n[0].atomic == true && helm_release.n8n[0].cleanup_on_fail == false
     error_message = "n8n_helm_atomic = true must set atomic on helm_release.n8n and leave cleanup_on_fail off."
   }
 }
