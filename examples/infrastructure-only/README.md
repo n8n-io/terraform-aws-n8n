@@ -131,6 +131,15 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
      --from-file=password="$SECRETS_DIR/redis-auth-token"
    ```
 
+   If you set `n8n_extra_ca_pem`, the values also reference
+   `n8n-ca-bundle-secret`. Create it from the same PEM, under the key
+   `ca.crt`, before installing n8n. `ca.pem` here is a file holding that PEM:
+
+   ```bash
+   kubectl -n "$NS" create secret generic n8n-ca-bundle-secret \
+     --from-file=ca.crt=ca.pem
+   ```
+
    If a command fails partway, rerun only the commands that failed, with the
    same `$SECRETS_DIR`. Do not generate the files again: a new encryption
    key would no longer match the one in `n8n-enterprise-secrets` or your
@@ -170,7 +179,7 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
    `n8n_webhook_path_prefixes` outputs say where it routes.
 
 6. To check the deployment with
-   [`tests/scripts/smoke-test.sh`](../../tests/scripts/README.md), run it
+   [`tests/scripts/smoke-test.sh`](../../tests/scripts/smoke-test.sh), run it
    with `SMOKE_SKIP_STORAGECLASS=true` unless you created a default `gp3`
    StorageClass: this mode creates none, and the script otherwise fails its
    two StorageClass checks.

@@ -95,8 +95,9 @@ LOAD_JOB_DURATION_SECS="${LOAD_JOB_DURATION_SECS:-10}"
 SMOKE_SKIP_PYTHON="${SMOKE_SKIP_PYTHON:-false}"
 
 # Set to "true" when the cluster has no module-created StorageClass: with
-# create_kubernetes_resources = false the module installs the EBS CSI driver
-# but no gp3 StorageClass, and creating one is the operator's choice.
+# create_kubernetes_resources = false the module installs no gp3 StorageClass
+# (and, with create_ebs_csi = true, only the EBS CSI driver), and creating the
+# StorageClass is the operator's choice.
 SMOKE_SKIP_STORAGECLASS="${SMOKE_SKIP_STORAGECLASS:-false}"
 
 # Expected minimum replica counts for queue-mode deployments. MAIN_MIN drops
