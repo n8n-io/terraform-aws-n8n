@@ -18,7 +18,7 @@ waiting for a user to report a version nobody re-checked.
 | `random` provider constraint | `versions.tf` (root, `examples/large`) | Patch-safe |
 | `time` provider constraint | `versions.tf` (root only) | Patch-safe |
 | `required_version` (Terraform CLI floor) | 13 `versions.tf`/`providers.tf` files: root, `modules/controllers`, and every `examples/*` | Verification-required. Must stay equal to `TF_FLOOR_VERSION` (below) |
-| `n8n_chart_version` default | `variables.tf` | Minor-required |
+| `n8n_chart_version` default | `variables.tf` | Minor-required for same-major bumps; a chart major (e.g. `1.x` to `2.x`) is Verification-required — see [Chart 2.0 upgrade requirements](#chart-20-upgrade-requirements) |
 | `lbc_chart_version`, `cluster_autoscaler_chart_version`, `metrics_server_chart_version`, `keda_chart_version` defaults | `variables.tf` | Minor-required |
 | `kubernetes_version` default | `variables.tf`, and independently in `examples/customer-managed-cluster` and `examples/customer-managed-everything` | Verification-required (stays `1.35`; see below for why `1.36` isn't a currency gap) |
 | `db_engine_version` default | `variables.tf` | Minor-required |
@@ -70,11 +70,26 @@ accepts, not only the default: metrics-server chart `3.14.0` moved the
 floor from `1.31` to `1.34` in a chart minor, which the CHANGELOG has to
 say and the variable description has to carry.
 
-**Verification-required.** A provider major, the Terraform CLI floor, or
-`kubernetes_version`. These carry real breaking-change risk (see the Kubernetes
-provider 3.0 entry in `README.md`'s Compatibility section for a worked
-example) and are release-sized work in their own right, matching this
-project's past provider bumps (see `CHANGELOG.md`'s `v0.2.0` entry). Needs, at
+**Verification-required.** A provider major, the Terraform CLI floor,
+`kubernetes_version`, or an n8n chart major (e.g. `1.x` to `2.x`). These carry
+real breaking-change risk (see the Kubernetes provider 3.0 entry in
+`README.md`'s Compatibility section for a worked example) and are
+release-sized work in their own right, matching this project's past provider
+bumps (see `CHANGELOG.md`'s `v0.2.0` entry). A chart major needs the same
+rigor as a provider major plus the chart-specific steps the Minor-required
+tier lists (re-verification of `docs/helm-chart-coverage.md`, a passing
+`tests/scripts/check-main-chart.sh`): read the chart's own `UPGRADING.md` and
+architecture decision records in full, not only its `values.yaml` diff, since
+a chart major can restructure how values reach the container (as chart 2.0's
+move from per-container `extraEnv` lists to `env.<component>` maps did; see
+[Chart 2.0 upgrade requirements](#chart-20-upgrade-requirements) below) in
+ways a values-yaml diff alone does not surface. Before a numbered chart
+release exists, `N8N_CHART_DIR=<local checkout>` lets
+`tests/scripts/check-main-chart.sh` and
+`tests/scripts/check-helm-chart-coverage.sh` verify against a chart branch
+instead of a published version; see each script's header and
+`docs/helm-chart-coverage.md`'s own instructions.
+Needs, at
 minimum: the upstream release's own upgrade guide read in full, a plan-time
 diff against every affected resource, an updated `README.md` Compatibility
 entry with an upgrade note, and a CHANGELOG entry. A resource-type rename this
@@ -170,19 +185,23 @@ templates changed, plus a new `extraObjects.yaml`; no `deployment-*.yaml`
 changed, so queue-mode main pods still carry no task-runner sidecar and the
 capacity model's worker-only accounting extends to `1.15.0`.
 
-The one change that reaches this module is n8n-io/n8n-hosting#175: the chart
+The one change that reached this module is n8n-io/n8n-hosting#175: the chart
 renders `database.ssl.enabled` as `DB_POSTGRESDB_SSL_ENABLED` instead of
-`DB_POSTGRESDB_SSL`. The module sets that name through `config.extraEnv`, and
-sends `database.ssl.*` only while a CA is delivered, so on the upstream chart
-at a numbered `1.15.0` or newer (prereleases excluded) it omits its own entry
-in exactly that case
-(`local.n8n_chart_renders_postgres_ssl_enabled`). Keeping its entry there would
-give every container the name twice; in every other case the chart does not
-render the name, or the module cannot verify that it does, so the module's
-entry stays. A bump that moves this gate, or a chart that renames the
-key again, is caught by `tests/scripts/check-main-chart.sh`, which counts the
-name per container with and without a CA. The mocked suites cannot catch it:
-`helm_release.values` is unknown under plan mocks.
+`DB_POSTGRESDB_SSL`. The module sets that name through `env.shared`, and
+sends `database.ssl.*` only while a CA is delivered, so at the time it
+added a chart-version gate that omitted the module's own entry whenever the
+pinned chart was known to render `DB_POSTGRESDB_SSL_ENABLED` itself:
+unconditionally for any chart major `>= 2`, and for chart `1.x` only on the
+upstream repository at a numbered `1.15.0` or newer (`1.x` prereleases were
+excluded from that check). Keeping its entry there would have given every
+container the name twice. That gate is gone now that `n8n_chart_version`
+requires chart major `2` or higher: every accepted chart renders the name
+unconditionally, so the module unconditionally omits its own entry whenever
+a CA is delivered, with no version check left to drop. A chart that renames
+the key again is still caught by `tests/scripts/check-main-chart.sh`, which
+checks the shared env ConfigMap's rendered data with and without a CA. The
+mocked suites cannot catch it: `helm_release.values` is unknown under plan
+mocks.
 
 The same release's upgrade note, that `database.ssl.enabled: true` now actually
 negotiates TLS and verifies the certificate, does not affect this module,
@@ -218,6 +237,78 @@ in what the chart itself renders:
   `containerSecurityContext`, and `secretRefs.env.N8N_ENCRYPTION_KEY_FILE`.
 
 See [Upgrading n8n](./upgrading-n8n.md#moving-from-chart-1150-to-1160).
+
+## Chart 2.0 upgrade requirements
+
+The default moves from `1.16.0` to `2.0.0`, the first stable chart 2.0
+release, published at the existing default `n8n_chart_repository`
+(`oci://ghcr.io/n8n-io/n8n-helm-chart`; appVersion `3.4.1`, n8n 3.x). The
+pull request first pinned the release candidate `2.0.0-rc.1` (appVersion
+`2.44.5`) and moved to `2.0.0` once it was published. This module's
+`n8n.tf`/`locals.tf` emit chart-2.0-shaped values (`env.*` maps,
+`editor.url`, `webhook.url`; see `docs/helm-chart-coverage.md`).
+
+This is a Verification-required bump, not Minor-required, despite moving
+only a chart version: decision `n8n-io/n8n-hosting`
+`decisions/0012-env-as-per-component-maps.md` removes
+`config.extraEnv`/`queueMode.workerExtraEnv`/`webhook.extraEnv`/
+`executions.extraEnv`/`s3.storage.extraEnv`/`secretRefs.env.N8N_HOST`/
+`N8N_PORT`/`N8N_PROTOCOL` outright, and chart `2.0.0` also moves n8n to
+3.0. The chart's own `UPGRADING.md` was read in full for both `2.0.0-rc.1`
+and `2.0.0`, not only a `values.yaml` diff.
+
+`2.0.0-rc.1` to `2.0.0` changed these, each now handled by the module:
+
+- `executions.concurrency.productionLimit`, `serviceAccount.awsRoleArn` and
+  `taskRunners.nativePythonRunner` were removed and fail the render. The
+  module no longer sends them; `n8n_execution_concurrency_limit` now reaches
+  workers as `N8N_CONCURRENCY_PRODUCTION_LIMIT` in `env.worker`, and
+  `n8n_task_runner_python_enabled` is deprecated (only `true` is accepted).
+- The chart now renders `hpa.webhookProcessor` whenever it is enabled and
+  KEDA does not scale webhook processors. The module sends `enabled = false`,
+  because `scaling.tf` owns an HPA of the same name.
+- n8n 3.0 lowers the task timeout default to 60 seconds and the runner
+  applies it too, so the module pins `N8N_RUNNERS_TASK_TIMEOUT` in
+  `env.taskRunner` as well as `env.shared`.
+- The chart no longer sets `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS` or
+  `N8N_NATIVE_PYTHON_RUNNER`; both move to the module's deprecated-name list.
+
+Verified against the published `2.0.0`:
+
+- `tests/scripts/check-main-chart.sh`, `tests/scripts/check-helm-chart-coverage.sh`
+  and `tests/scripts/check-webhook-routes.sh` pass with no override. The
+  webhook routes of n8n `3.4.1` match `n8n_webhook_path_prefixes`.
+- A values file mirroring the module's default `helm_release.n8n` values
+  renders with `helm template` against `2.0.0`, with no unknown keys. The
+  chart renders the main HPA and the worker ScaledObject and no
+  webhook-processor HPA, so the one from `scaling.tf` is the only one.
+- The plan-time suites for the module root and every example.
+
+Verified live on `examples/small` against `2.0.0` (n8n `3.4.1`): a greenfield
+install, and an in-place upgrade from the `0.6.0` line (chart `1.16.0`, n8n
+`2.43.5`). Both passed the smoke test, with a second plan showing no changes.
+The upgrade kept an existing credential decryptable, ran 91 database
+migrations without errors, and showed no `CreateContainerConfigError` during
+the rollout. A Helm rollback was tested only on `2.0.0-rc.1` with n8n 2.x.
+n8n 3.0 changes the database on first start and n8n 2.x cannot run against
+it, so a rollback across that boundary needs a database restore; see
+[Upgrading n8n](./upgrading-n8n.md#moving-from-chart-1160-to-200).
+
+**Still open after this pin:**
+
+- A rollback from chart `2.0.0` (n8n 3.x) back to the `0.6.0` line, with the
+  database restore described in
+  [Upgrading n8n](./upgrading-n8n.md#rolling-back), has not been rehearsed.
+  A Helm rollback was tested only on `2.0.0-rc.1` with n8n 2.x.
+- The startup license race: on a greenfield install, a webhook processor and
+  a worker can each crash once at first start (`Could not activate license`)
+  before main has activated the license, then recover.
+- Re-running the `examples/medium`/`examples/large` benchmarks. The current
+  numbers are from a pre-release chart 2.0 build on n8n 2.x.
+- Worker pools: `queueMode.workerGroups` is not in `2.0.0` either. It lives
+  only on the chart's separate `preview/worker-pools` branch, which has not
+  been rebased onto 2.0, so `n8n_worker_pools` cannot be deployed against any
+  published chart yet (see `worker-pools.tf`).
 
 ## Controller chart: AWS Load Balancer Controller 3.6.0
 

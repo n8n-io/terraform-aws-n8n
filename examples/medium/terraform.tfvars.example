@@ -33,8 +33,9 @@ tags = {
 # Where n8n stores execution data. Default "database" keeps it in PostgreSQL.
 # "s3" offloads every new execution to the bucket the module already creates for
 # binary data, which is the main lever for relieving write pressure on the
-# database at this volume. It needs n8n >= 2.27 and an Enterprise license with
-# the feat:executionDataS3 entitlement, and it does not backfill: existing
+# database at this volume. It needs n8n 2.27 or later (any n8n 3.x tag this
+# module accepts qualifies) and an Enterprise license with the
+# feat:executionDataS3 entitlement, and it does not backfill: existing
 # executions stay readable where they were written. Read the execution data
 # section of the root README first, including the durability trade-off (the
 # bucket has no backups and no versioning) and the S3 lifecycle constraint.
@@ -45,7 +46,11 @@ tags = {
 # license carrying feat:multipleMainInstances). Set to 1 to run single-main
 # in plain queue mode instead, which only needs a Business-tier license.
 # n8n_main_hpa_min_replicas = 1
-# n8n_image_tag                   = "2.27.4"
+# n8n_image_tag: the module requires n8n 3.x (chart 2.x), so a tag below 3.0
+# fails the plan. Setting n8n_image_tag on a running n8n 2.x install upgrades
+# it to n8n 3.x, which is one-way: a rollback needs a database restore. See
+# docs/upgrading-n8n.md.
+# n8n_image_tag                   = "3.4.1"
 
 # Egress through a TLS-inspecting proxy. See docs/tls-proxy.md. Reaches the
 # n8n containers only, not the task runner sidecars. Never embed credentials

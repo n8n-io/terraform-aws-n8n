@@ -87,6 +87,7 @@ All settings can be overridden via environment variables or a `.env` file.
 | `LOAD_SEED_JOBS` | `20` | Jobs queued in phase 1 to trigger the autoscaler |
 | `LOAD_JOB_DURATION_SECS` | `10` | CPU burn per worker job (seconds) |
 | `SCALE_WAIT_SECS` | `180` | Seconds to wait for the autoscaler to react |
+| `SMOKE_SKIP_PYTHON` | `false` | Set to `true` to leave the Python Code node out of the execution test, for a task runner image without Python. On chart 2.x the test otherwise always runs it when workers have a runner sidecar |
 
 **Priority:** `.env` values → environment variables → Terraform outputs → built-in defaults.
 

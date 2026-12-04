@@ -34,16 +34,20 @@ n8n_license_key = "your-license-key-here"
 
 # Where n8n stores execution data. Default "database" keeps it in PostgreSQL.
 # "s3" offloads every new execution to the bucket the module already creates for
-# binary data. This example runs the module's default db.t3.small on 50 GB of gp2
-# with a 150 IOPS baseline, the least room of any sizing this module ships, so
-# reach for this before resizing the database. It needs n8n >= 2.27 and an
-# Enterprise license with the feat:executionDataS3 entitlement, and it does not
-# backfill: existing executions stay readable where they were written. Read the
-# execution data section of the root README first, including the durability
-# trade-off (the bucket has no backups and no versioning) and the S3 lifecycle
-# constraint.
+# binary data. This example runs the module's default db.t3.small on 50 GB of
+# gp2 with a 150 IOPS baseline, the least room of any sizing this module ships,
+# so reach for this before resizing the database. It needs n8n 2.27 or later
+# (any n8n 3.x tag this module accepts qualifies) and an Enterprise license with
+# the feat:executionDataS3 entitlement, and it does not backfill: existing
+# executions stay readable where they were written. Read the execution data
+# section of the root README first, including the durability trade-off (the
+# bucket has no backups and no versioning) and the S3 lifecycle constraint.
 # n8n_execution_data_storage_mode = "s3"
-# n8n_image_tag                   = "2.27.4"
+# n8n_image_tag: the module requires n8n 3.x (chart 2.x), so a tag below 3.0
+# fails the plan. Setting n8n_image_tag on a running n8n 2.x install upgrades
+# it to n8n 3.x, which is one-way: a rollback needs a database restore. See
+# docs/upgrading-n8n.md.
+# n8n_image_tag                   = "3.4.1"
 
 # Minimum (and default) replica count for n8n main pods. Leave commented to
 # use the module's default of 2 (multi-main, needs an Enterprise/Startup
