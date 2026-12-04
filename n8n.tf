@@ -1429,13 +1429,13 @@ locals {
 resource "helm_release" "n8n" {
   count = var.create_kubernetes_resources ? 1 : 0
 
-  name            = "n8n"
-  repository      = var.n8n_chart_repository
-  chart           = "n8n"
-  version         = var.n8n_chart_version
-  namespace       = local.namespace_name
-  wait            = true
-  timeout         = var.n8n_helm_timeout
+  name       = "n8n"
+  repository = var.n8n_chart_repository
+  chart      = "n8n"
+  version    = var.n8n_chart_version
+  namespace  = local.namespace_name
+  wait       = true
+  timeout    = var.n8n_helm_timeout
   # Off by default (var.n8n_helm_atomic). A Helm rollback restores Kubernetes
   # objects but not the database, so rolling back automatically after a newer
   # n8n has migrated it can leave the older n8n on a schema it cannot run on.
