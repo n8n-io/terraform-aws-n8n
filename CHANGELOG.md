@@ -293,6 +293,15 @@ this project adheres to the stability contract in
     `N8N_RUNNERS_AUTH_TOKEN`), referenced through
     `taskRunners.authToken.existingSecret`, so it never depends on the core
     Secret, which may be the caller's own.
+  - **The task runner token moves to its own Kubernetes Secret,
+    `n8n-task-runner-token`** (key `N8N_RUNNERS_AUTH_TOKEN`), created by
+    Terraform before the Helm upgrade. The token value does not change:
+    `random_password.task_runner_token` stays in state. Chart `1.x`'s own
+    Secret, `n8n-task-runners`, is deleted by the chart upgrade, so repoint
+    anything outside the module that read the token from it (an External
+    Secrets sync, a backup job, a sidecar). A rollback to the `0.6.x` line
+    sends the token inline again and recreates the chart's Secret. See
+    `docs/upgrading-n8n.md#moving-from-chart-1160-to-200`.
 
 ### Fixed
 
