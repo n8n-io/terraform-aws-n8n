@@ -142,8 +142,11 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
 
    The pods mount `ca.crt` through a `subPath` and Node reads
    `NODE_EXTRA_CA_CERTS` only at start, so changing this Secret does not
-   reach running pods. After you rotate it, restart the n8n Deployments
-   (`kubectl -n "$NS" rollout restart deployment`).
+   reach running pods. The values carry a hash of `n8n_extra_ca_pem` as a pod
+   annotation, so when you change the PEM, update the Secret and then install
+   the new `n8n_helm_values`: the changed hash rolls the pods. If you rotate
+   the Secret without changing the PEM input, restart the Deployments
+   yourself (`kubectl -n "$NS" rollout restart deployment`).
 
    If a command fails partway, rerun only the commands that failed, with the
    same `$SECRETS_DIR`. Do not generate the files again: a new encryption
