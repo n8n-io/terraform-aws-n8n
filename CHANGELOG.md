@@ -84,6 +84,9 @@ this project adheres to the stability contract in
     configuration at the locked provider versions, where plan and apply
     succeed with no provider block and no kubeconfig, but not with the whole
     module against AWS.
+  - `tests/scripts/smoke-test.sh` takes `SMOKE_SKIP_STORAGECLASS=true` to skip
+    the default-StorageClass and gp3-provisioner checks, which fail on an
+    infrastructure-only deployment that has no StorageClass.
 - `n8n_otel_exporter_otlp_headers_secret_ref`: reads the OTLP header string
   (`N8N_OTEL_EXPORTER_OTLP_HEADERS`) from a caller-managed Kubernetes Secret,
   rendered into `env.shared` as a `secretKeyRef`. The value stays out of

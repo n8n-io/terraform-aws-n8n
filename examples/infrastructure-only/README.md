@@ -169,6 +169,12 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
    `n8n_service_name`, `n8n_webhook_service_name`, `n8n_service_port` and
    `n8n_webhook_path_prefixes` outputs say where it routes.
 
+6. To check the deployment with
+   [`tests/scripts/smoke-test.sh`](../../tests/scripts/README.md), run it
+   with `SMOKE_SKIP_STORAGECLASS=true` unless you created a default `gp3`
+   StorageClass: this mode creates none, and the script otherwise fails its
+   two StorageClass checks.
+
 ## Teardown
 
 Remove the cluster side first, while the controllers are running: the
