@@ -59,7 +59,8 @@ before you apply. The changes that need a decision or an action:
   rollback and deleted objects the updated Deployments referenced. On
   `hashicorp/helm` 3.3.0, a failed first install with `atomic` off is not
   saved to state (hashicorp/terraform-provider-helm#1886); the recovery is
-  in `docs/troubleshooting.md`, and `true` is safe for a first install. See the upgrade note above and
+  in `docs/troubleshooting.md`, and `true` is safe for a first install onto a
+  new database (it does not undo anything n8n migrated in an existing one). See the upgrade note above and
   [docs/upgrading-n8n.md](./docs/upgrading-n8n.md#rolling-back). The
   cluster controller releases stay atomic.
 - `n8n_pruning_enabled` (bool, default `true`): turns n8n's execution
