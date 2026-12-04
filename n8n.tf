@@ -775,20 +775,15 @@ locals {
   }
 }
 
-# ── Helm release ──────────────────────────────────────────────────────────────
-
-resource "helm_release" "n8n" {
-  name            = "n8n"
-  repository      = var.n8n_chart_repository
-  chart           = "n8n"
-  version         = var.n8n_chart_version
-  namespace       = local.namespace_name
-  wait            = true
-  timeout         = var.n8n_helm_timeout
-  atomic          = true
-  cleanup_on_fail = true
-
-  values = [yamlencode(merge({
+# ── Helm values ───────────────────────────────────────────────────────────────
+# The whole values map for helm_release.n8n. A local rather than inline so
+# tests/scripts/check-helm-render.sh can render exactly what the release
+# sends against the pinned chart: helm_release.values is unknown under plan
+# mocks, but this map is known once the resources it reads are overridden with
+# fixed values (tests/helm-render.tftest.hcl). Adding a branch here? Add its
+# inputs to a run in that file so the branch is rendered too.
+locals {
+  n8n_helm_values = merge({
     # See local.n8n_license_values for the license paths this block covers.
     license = local.n8n_license_values
 
@@ -1376,7 +1371,23 @@ resource "helm_release" "n8n" {
     # live plan from origin/main at defaults showed that as the sole
     # helm_release diff every existing release would see on upgrade.
     local.n8n_multi_main_enabled ? {} : { strategy = local.n8n_main_strategy },
-  ))]
+  )
+}
+
+# ── Helm release ──────────────────────────────────────────────────────────────
+
+resource "helm_release" "n8n" {
+  name            = "n8n"
+  repository      = var.n8n_chart_repository
+  chart           = "n8n"
+  version         = var.n8n_chart_version
+  namespace       = local.namespace_name
+  wait            = true
+  timeout         = var.n8n_helm_timeout
+  atomic          = true
+  cleanup_on_fail = true
+
+  values = [yamlencode(local.n8n_helm_values)]
 
   lifecycle {
     # A hard stop rather than a check: a 1.x chart that predates

@@ -278,6 +278,35 @@ jobs:
       - name: render and check main topology
         run: tests/scripts/check-main-chart.sh
 
+  helm-render:
+    name: Helm values render against the pinned chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.1
+
+      - name: cache terraform providers
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
+          key: tf-providers-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: tf-providers-
+
+      # Runs tests/helm-render.tftest.hcl at the root and in examples/small
+      # and examples/medium, lifts each run's planned helm_release.n8n values
+      # out of `terraform test -json` and runs `helm template` on them. See
+      # the script's header for what it proves.
+      - name: render the module's Helm values
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR" && tests/scripts/check-helm-render.sh
+
   chart-coverage:
     name: helm-chart-coverage.md is not stale
     runs-on: ubuntu-latest
