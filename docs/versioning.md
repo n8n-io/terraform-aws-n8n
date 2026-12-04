@@ -317,12 +317,15 @@ the same stack:
 - `n8n_pruning_enabled = false` reached the running main pod as
   `EXECUTIONS_DATA_PRUNE=false`.
 
+On 4 December 2026 a second run in us-east-1 rehearsed the rollback from
+chart `2.0.0` (n8n 3.x) to `0.6.0` with a database restore, following
+[Upgrading n8n](./upgrading-n8n.md#rolling-back). Credentials and workflows
+survived and the plan was clean. It also found that the paused worker
+ScaledObject keeps `n8n-worker` at 0 replicas until the annotation is
+removed, which is now the last rollback step.
+
 **Still open after this pin:**
 
-- A rollback from chart `2.0.0` (n8n 3.x) back to the `0.6.0` line, with the
-  database restore described in
-  [Upgrading n8n](./upgrading-n8n.md#rolling-back), has not been rehearsed.
-  A Helm rollback was tested only on `2.0.0-rc.1` with n8n 2.x.
 - The startup license race: on a greenfield install, a webhook processor and
   a worker can each crash once at first start (`Could not activate license`)
   before main has activated the license, then recover.

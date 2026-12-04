@@ -376,8 +376,8 @@ regardless of repository or prerelease suffix — see
 - **A failed upgrade no longer rolls itself back** (`n8n_helm_atomic`,
   default `false`). See **Failed upgrades no longer roll back by
   themselves**.
-- **Code node tasks stop after 60 seconds**, n8n 3.0's default, instead of
-  the 300 the module used to pin. Set `n8n_task_runner_timeout = 300` to keep
+- **JavaScript Code node tasks stop after 60 seconds**, n8n 3.0's default,
+  instead of the 300 the module used to pin. Set `n8n_task_runner_timeout = 300` to keep
   the old limit. See **n8n 3.0**.
 - **Workers run 10 executions at a time**, not 100. Set
   `n8n_execution_concurrency_limit = 100` to keep the old value. See
@@ -491,8 +491,8 @@ stay in place. Applying again once the cause is fixed can end with
 `Provider produced inconsistent result after apply` even though the upgrade
 succeeded; see [Troubleshooting](./troubleshooting.md#terraform-apply-provider-produced-inconsistent-result-after-fixing-a-failed-n8n-upgrade).
 Inspect it, then fix the cause and apply again, or follow
-[Rolling back](#rolling-back). This matches the n8n chart's own upgrade
-guide. Do not set `n8n_helm_atomic = true` for this upgrade. Once you are
+[Rolling back](#rolling-back). This is consistent with the n8n chart's
+upgrade guide, which rolls back by hand after a database restore. Do not set `n8n_helm_atomic = true` for this upgrade. Once you are
 on n8n 3.x, you can set it to `true` to get the old behavior back for
 upgrades that carry no one-way migration. The flag covers the n8n release
 only; the cluster controller releases stay atomic.
@@ -777,6 +777,7 @@ Then, in every case:
 2. Restore that release's inputs. In particular, `n8n_execution_concurrency_limit` defaulted to `100` and `n8n_worker_concurrency` to `10` there. Inputs added in this release, such as `n8n_otel_exporter_otlp_headers_secret_ref`, `n8n_helm_atomic` and `n8n_pruning_enabled`, do not exist in the older version.
 3. If you use `n8n_encryption_key_secret_ref`, your own Secret must carry `N8N_HOST`, `N8N_PORT` and `N8N_PROTOCOL` as well as `N8N_ENCRYPTION_KEY`: chart `1.x` requires all four, and the module does not write them on that path. Without `n8n_encryption_key_secret_ref`, the module-managed Secret already carries all four.
 4. Run `terraform plan`, review it, and apply.
+5. If you paused the worker ScaledObject before restoring, unpause it: `kubectl -n <namespace> annotate scaledobject n8n-worker autoscaling.keda.sh/paused-replicas-`. Helm does not remove the annotation, so without this step the workers stay at 0 and the plan still shows no changes.
 
 A Helm-only rollback (`helm rollback`) restores the chart `1.x` pods, but leaves the Terraform configuration targeting chart `2.x`. The next `terraform apply` upgrades again.
 

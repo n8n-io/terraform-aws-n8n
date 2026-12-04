@@ -26,9 +26,10 @@ before you apply. The changes that need a decision or an action:
   failed first apply is not saved to state (a Helm provider bug), so the
   next apply fails with `cannot re-use a name`; see
   `docs/troubleshooting.md`.
-- **Code node tasks stop after 60 seconds.** `n8n_task_runner_timeout` now
-  defaults to `null`, so n8n 3.0's own default applies, instead of the
-  `300` the module pinned. Set `n8n_task_runner_timeout = 300` to keep it.
+- **JavaScript Code node tasks stop after 60 seconds.**
+  `n8n_task_runner_timeout` now defaults to `null`, so n8n 3.0's own default
+  applies, instead of the `300` the module pinned. Python tasks already
+  stopped at 60 on n8n 2.x. Set `n8n_task_runner_timeout = 300` to keep it.
 - **Workers run 10 executions at a time instead of 100.**
   `n8n_execution_concurrency_limit` now defaults to `-1`, and n8n's own
   worker concurrency of `10` applies. Set

@@ -113,7 +113,8 @@ If the uninstall fails or leaves resources in `Terminating`, stop and resolve th
 
 An n8n upgrade failed, and the release was left `failed` (the default with
 `n8n_helm_atomic = false`). You fixed the cause and applied again. The apply
-ends with errors like:
+ends with errors like the one below, on `.metadata.revision`,
+`.metadata.last_deployed` and `.values`:
 
 ```text
 Error: Provider produced inconsistent result after apply
@@ -131,6 +132,10 @@ deployed time, values) as unchanged when the release in state is `failed`,
 then returns the new values after the upgrade. Terraform reports the
 mismatch as a provider bug, but the upgrade has gone through and Terraform
 saves the real values.
+
+In live tests it happened when the fix put the configuration back to what
+the last good release had, for example restoring the previous image tag. A
+fix that also changed another value applied cleanly.
 
 ### Fix
 
