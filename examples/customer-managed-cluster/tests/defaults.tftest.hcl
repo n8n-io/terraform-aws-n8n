@@ -88,6 +88,11 @@ mock_provider "aws" {
 mock_provider "kubernetes" {}
 mock_provider "helm" {}
 
+# Mocked like the providers above, so the module's random and time resources
+# need no real provider either.
+mock_provider "random" {}
+mock_provider "time" {}
+
 variables {
   n8n_domain      = "n8n.test.example.com"
   n8n_license_key = "test-license-key-not-real"

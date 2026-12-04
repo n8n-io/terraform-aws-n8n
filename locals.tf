@@ -134,6 +134,16 @@ locals {
     "alb.ingress.kubernetes.io/healthcheck-path" = "/healthz"
   }
 
+  # Whether the module creates the n8n Ingress. False with create_ingress =
+  # false, and also in infrastructure-only mode (create_kubernetes_resources
+  # = false), where the module creates no Kubernetes API resources (EKS
+  # add-ons still follow create_eks and create_ebs_csi). The Ingress, the
+  # Route 53 alias records behind it (dns.tf), the alb_hostname output and
+  # most Ingress check blocks (n8n.tf) read this one local. The exception is
+  # alb_ssl_policy_not_overridden_by_annotations, which was never gated on
+  # create_ingress and reads var.create_kubernetes_resources directly.
+  ingress_managed = var.create_kubernetes_resources && var.create_ingress
+
   # Source restrictions on the ALB security group LBC creates. Each key is
   # omitted entirely when its input is empty, so the default keeps LBC's own
   # default of 0.0.0.0/0 and no existing deployment sees a plan diff.
@@ -694,7 +704,7 @@ locals {
   n8n_ca_bundle_volume = local.n8n_extra_ca_enabled ? {
     name = "ca-bundle"
     secret = {
-      secretName = "n8n-ca-bundle-secret"
+      secretName = local.n8n_ca_bundle_secret_name
       items      = [{ key = "ca.crt", path = "ca.crt" }]
     }
   } : null

@@ -94,6 +94,12 @@ LOAD_JOB_DURATION_SECS="${LOAD_JOB_DURATION_SECS:-10}"
 # (n8n_task_runner_image_repository / n8n_task_runner_image_tag).
 SMOKE_SKIP_PYTHON="${SMOKE_SKIP_PYTHON:-false}"
 
+# Set to "true" when the cluster has no module-created StorageClass: with
+# create_kubernetes_resources = false the module installs no gp3 StorageClass
+# (and, with create_ebs_csi = true, only the EBS CSI driver), and creating the
+# StorageClass is the operator's choice.
+SMOKE_SKIP_STORAGECLASS="${SMOKE_SKIP_STORAGECLASS:-false}"
+
 # Expected minimum replica counts for queue-mode deployments. MAIN_MIN drops
 # to 1 when the module runs single-main (n8n_main_hpa_min_replicas = 1); see
 # the topology detection below.
@@ -840,24 +846,29 @@ fi
 
 header "Cluster Storage"
 
-default_sc=$(kubectl get storageclass \
-  -o jsonpath='{.items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")].metadata.name}' \
-  2>/dev/null || echo "")
-
-if [[ "$default_sc" == "gp3" ]]; then
-  pass "Default StorageClass is gp3"
-elif [[ -n "$default_sc" ]]; then
-  warn "Default StorageClass is '$default_sc' (expected gp3)"
+if [[ "$SMOKE_SKIP_STORAGECLASS" == true ]]; then
+  info "StorageClass checks not run: SMOKE_SKIP_STORAGECLASS=true"
+  skip "Default StorageClass and gp3 provisioner"
 else
-  fail "No default StorageClass, PVCs without storageClassName will stay Pending"
-fi
+  default_sc=$(kubectl get storageclass \
+    -o jsonpath='{.items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")].metadata.name}' \
+    2>/dev/null || echo "")
 
-gp3_provisioner=$(kubectl get storageclass gp3 \
-  -o jsonpath='{.provisioner}' 2>/dev/null || echo "")
-if [[ "$gp3_provisioner" == "ebs.csi.aws.com" ]]; then
-  pass "gp3 StorageClass uses the EBS CSI provisioner"
-else
-  fail "gp3 StorageClass provisioner is '${gp3_provisioner:-missing}' (expected ebs.csi.aws.com)"
+  if [[ "$default_sc" == "gp3" ]]; then
+    pass "Default StorageClass is gp3"
+  elif [[ -n "$default_sc" ]]; then
+    warn "Default StorageClass is '$default_sc' (expected gp3)"
+  else
+    fail "No default StorageClass, PVCs without storageClassName will stay Pending"
+  fi
+
+  gp3_provisioner=$(kubectl get storageclass gp3 \
+    -o jsonpath='{.provisioner}' 2>/dev/null || echo "")
+  if [[ "$gp3_provisioner" == "ebs.csi.aws.com" ]]; then
+    pass "gp3 StorageClass uses the EBS CSI provisioner"
+  else
+    fail "gp3 StorageClass provisioner is '${gp3_provisioner:-missing}' (expected ebs.csi.aws.com)"
+  fi
 fi
 
 # grep -c (not -q): -q exits at the first match, kubectl takes a SIGPIPE on

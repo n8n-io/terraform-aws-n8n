@@ -88,6 +88,7 @@ All settings can be overridden via environment variables or a `.env` file.
 | `LOAD_JOB_DURATION_SECS` | `10` | CPU burn per worker job (seconds) |
 | `SCALE_WAIT_SECS` | `180` | Seconds to wait for the autoscaler to react |
 | `SMOKE_SKIP_PYTHON` | `false` | Set to `true` to leave the Python Code node out of the execution test, for a task runner image without Python. On chart 2.x the test otherwise always runs it when workers have a runner sidecar |
+| `SMOKE_SKIP_STORAGECLASS` | `false` | Set to `true` to skip the default-StorageClass and gp3-provisioner checks, for an infrastructure-only deployment (`create_kubernetes_resources = false`) where no StorageClass was created. The EBS CSI pod check still runs |
 
 **Priority:** `.env` values → environment variables → Terraform outputs → built-in defaults.
 

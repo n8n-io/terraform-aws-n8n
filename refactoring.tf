@@ -328,3 +328,38 @@ moved {
   from = kubernetes_storage_class_v1.gp3
   to   = module.controllers.kubernetes_storage_class_v1.gp3[0]
 }
+
+# ── create_kubernetes_resources ───────────────────────────────────────────────
+# Skipped in infrastructure-only mode, where the module makes no call to the
+# Kubernetes API and a cluster operator installs the controllers and n8n. Every
+# other resource that mode skips already carried a count. These four were
+# unconditional, so their addresses gain an [0]. Terraform already moves a
+# singleton to [0] on its own when count is added; these blocks make that
+# move explicit, so a reader of the plan sees it is intended and nobody
+# mistakes it for a destroy and recreate of the n8n release, the task runner
+# token and its Secret, or the destroy-time pause. See
+# https://developer.hashicorp.com/terraform/language/modules/develop/refactoring
+# ("Enabling count or for_each for a resource").
+#
+# kubernetes_secret_v1.n8n_task_runner_token arrived with the chart 2.0 change
+# and gained its count before any later release, but a deployment applied from
+# that change holds the un-indexed address, so it gets a block as well.
+moved {
+  from = helm_release.n8n
+  to   = helm_release.n8n[0]
+}
+
+moved {
+  from = random_password.task_runner_token
+  to   = random_password.task_runner_token[0]
+}
+
+moved {
+  from = kubernetes_secret_v1.n8n_task_runner_token
+  to   = kubernetes_secret_v1.n8n_task_runner_token[0]
+}
+
+moved {
+  from = time_sleep.wait_for_alb_cleanup
+  to   = time_sleep.wait_for_alb_cleanup[0]
+}
