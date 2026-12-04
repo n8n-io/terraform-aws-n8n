@@ -291,12 +291,21 @@ The module's tests replace every provider with a mock. They show which
 resources the module plans and what the values contain.
 
 Leaving the `kubernetes` and `helm` providers unconfigured was checked
-separately, in an isolated configuration with the provider versions this
+twice. First in an isolated configuration with the provider versions this
 repository locks (`kubernetes` 3.2.1, `helm` 3.3.0, `time` 0.14.2), no
 provider block and no kubeconfig: with every resource of those providers at
-`count = 0`, `terraform plan` and `terraform apply` both succeed. That was
-not repeated with the whole module against a real AWS account.
+`count = 0`, `terraform plan` and `terraform apply` both succeed. Then with
+the whole module against a real AWS account (`examples/infrastructure-only`,
+`us-east-1`, chart 2.0.0): apply succeeded and the next plan was empty.
 
-Not verified at all: that the chart accepts the values together with Secrets
-you created. Check both points in a test environment before you rely on this
+The operator steps in the example README were also run end to end on that
+deployment: the four controllers (Pod Identity bindings worked under the
+documented ServiceAccount names), the four Secrets, n8n installed from
+`n8n_helm_values` (the chart accepted the values with those Secrets), the
+webhook autoscaler, both PodDisruptionBudgets, the Ingress and the Route 53
+alias, then the teardown order above. The smoke test passed once a `gp3`
+StorageClass existed; without one, set `SMOKE_SKIP_STORAGECLASS=true`.
+
+That was one deployment in one region on one chart version. Repeat it in a
+test environment of your own, with your tooling, before you rely on this
 mode.

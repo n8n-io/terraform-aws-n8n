@@ -78,12 +78,14 @@ this project adheres to the stability contract in
     and reference page [docs/infrastructure-only.md](./docs/infrastructure-only.md).
     The example turns Redis TLS and AUTH on by default
     (`redis_transit_encryption_enabled = true`), unlike `examples/small`.
-  - Not covered by the mocked tests: the chart accepting the values with
-    operator-created Secrets, and a caller leaving the `kubernetes` and
-    `helm` providers unconfigured. The second was checked in an isolated
-    configuration at the locked provider versions, where plan and apply
-    succeed with no provider block and no kubeconfig, but not with the whole
-    module against AWS.
+  - Checked live on AWS (`us-east-1`, `examples/infrastructure-only`, chart
+    2.0.0): the whole module applies with no `kubernetes` or `helm` provider
+    block and no kubeconfig, and a following plan is empty. An operator then
+    installed the four controllers, created the Secrets and installed n8n
+    from `n8n_helm_values`; the chart accepted the values with those
+    Secrets, n8n served over HTTPS behind an Ingress built from the
+    outputs, and the smoke test passed. Teardown in the documented order
+    left nothing behind. One deployment, one region, one chart version.
   - `tests/scripts/smoke-test.sh` takes `SMOKE_SKIP_STORAGECLASS=true` to skip
     the default-StorageClass and gp3-provisioner checks, which fail on an
     infrastructure-only deployment that has no StorageClass.
