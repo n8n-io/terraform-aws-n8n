@@ -22,12 +22,15 @@
 #                   the values' shape. This is where coverage lives.
 #   examples/small  a real caller's wiring, at module defaults.
 #   examples/medium a real caller's wiring, with the sizing-tier overrides.
-# The other examples are deliberately not targets: their values match small's
-# or medium's apart from a few strings, and the shapes they would add are
-# covered by the root runs.
+# The other examples are deliberately not targets: they add no value shapes
+# the root runs don't already render.
 #
 # It proves the values render. It does not prove the rendered objects are
-# accepted by a cluster, and it checks nothing about the AWS side.
+# accepted by a cluster, and it checks nothing about the AWS side. It also
+# cannot catch a typo the chart's schema doesn't check: env var names under
+# env.* (only their format is checked), or the contents of extraVolumes,
+# dnsConfig, podAnnotations and the KEDA trigger metadata. The plan-time
+# asserts on the module's locals are what cover those.
 #
 # Usage: check-helm-render.sh [target ...]   (default: every target above)
 # N8N_CHART_DIR: render against a local chart checkout instead of pulling the
@@ -35,9 +38,13 @@
 # cd's to the repo root. Every run is rendered against that one chart.
 set -euo pipefail
 if [[ -n "${N8N_CHART_DIR:-}" ]]; then
-  N8N_CHART_DIR="$(cd "$N8N_CHART_DIR" && pwd)" || { echo "N8N_CHART_DIR not found: $N8N_CHART_DIR" >&2; exit 1; }
+  chart_dir_arg=$N8N_CHART_DIR
+  N8N_CHART_DIR="$(cd "$chart_dir_arg" && pwd)" || { echo "N8N_CHART_DIR not found: $chart_dir_arg" >&2; exit 1; }
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+# shellcheck source=SCRIPTDIR/lib/tf-defaults.sh
+source tests/scripts/lib/tf-defaults.sh
+default_repository=$(read_default n8n_chart_repository variables.tf)
 for tool in terraform helm jq; do
   command -v "$tool" >/dev/null || { echo "Required tool missing: $tool" >&2; exit 1; }
 done
@@ -80,11 +87,15 @@ render() {
       if ! helm pull "${ref[@]}" --version "$version" --untar --untardir "$chart_dir" >/dev/null 2> "$change.pull.err"; then
         rm -rf "$chart_dir"
         # The root worker_pools run pins a `preview.` chart that upstream has
-        # not published yet. That run, failing on exactly that tag's missing
-        # manifest, is the only absence tolerated. Anything else (another run,
-        # a wrong repository, which GHCR answers with 403 denied, an
-        # unreachable registry, an auth failure) is a broken pin and fails.
-        if [[ "$label" == module/worker_pools && "$version" == *-preview.* && "$repository" == oci://* ]] \
+        # not published yet. That run, at the module's default repository and
+        # failing on exactly that tag's missing manifest, is the only absence
+        # tolerated. The repository check matters because GHCR answers a
+        # missing repository with the same "not found" when the client is
+        # logged in (anonymously it is 403 denied). Anything else (another
+        # run, another repository, an unreachable registry, an auth failure)
+        # is a broken pin and fails.
+        if [[ "$label" == module/worker_pools && "$version" == *-preview.* \
+              && "$repository" == "$default_repository" && "$repository" == oci://* ]] \
           && grep -qF "${repository#oci://}/n8n:$version: not found" "$change.pull.err"; then
           echo "SKIP: $label: chart $version is not published to $repository yet (see N8N_CHART_DIR to render against a local checkout)"
           skipped+=("$label")

@@ -372,11 +372,18 @@ pin, and probes, the way `tests/defaults.tftest.hcl`'s
     wiring renders. They also pin `module.vpc` with `override_module`: the
     example's `depends_on` otherwise defers every data source in the module,
     including the account-ID read the S3 bucket name embeds. The other
-    examples are not targets on purpose: their values match these two apart
-    from a few strings, and the root runs cover the shapes they would add.
+    examples are not targets on purpose: they add no value shapes the root
+    runs don't already render. Several also can't be targets as they are:
+    `large` and the customer-managed Redis, cluster and everything examples
+    only plan under mocks with the module's `depends_on` removed, and three
+    advisory `check` blocks stop `terraform test -json` emitting a plan.
 
   It proves the values render; it says nothing about whether a cluster
-  accepts the objects.
+  accepts the objects. It also can't catch a typo the chart's schema doesn't
+  check: env var names under `env.*` (only their format is checked), or the
+  contents of `extraVolumes`, `dnsConfig`, `podAnnotations` and the KEDA
+  trigger `metadata`. The plan-time asserts on the module's locals cover
+  those.
 - `tests/scripts/check-helm-chart-coverage.sh` pulls the pinned n8n chart's
   `values.yaml` and fails if `docs/helm-chart-coverage.md`'s "Verified against
   chart version" line disagrees with `n8n_chart_version`'s default, or if the
