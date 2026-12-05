@@ -325,6 +325,41 @@ jobs:
       - name: check local.n8n_webhook_path_prefixes against the pinned chart's n8n
         run: tests/scripts/check-webhook-routes.sh
 
+  # Guards the upgrade path: plans every example under mocks at the latest
+  # release tag and on the PR, and fails on any resource address that
+  # disappears without a `moved` block (a rename the upgrade would turn into a
+  # destroy and recreate; for the database, data loss). Needs the tag history,
+  # hence fetch-depth: 0. Exit 1 is a removed address; exit 2 means nothing
+  # could be compared. See tests/scripts/check-resource-addresses.sh.
+  resource-addresses:
+    name: no resource address removed since the last release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: unit-test the address comparison offline
+        run: tests/scripts/test-check-resource-addresses.sh
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: cache terraform providers
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TF_PLUGIN_CACHE_DIR }}
+          key: tf-providers-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: tf-providers-
+
+      - name: diff resource addresses against the latest release tag
+        run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          tests/scripts/check-resource-addresses.sh
+
   # Offline and fast: no network and no cloud credentials, only python3, which
   # the runner image carries. It exists so a change to the drift script's
   # constraint evaluator is exercised on every pull request instead of only when

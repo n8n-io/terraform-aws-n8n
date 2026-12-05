@@ -1,0 +1,7 @@
+# Resource addresses that may disappear between the last release and this
+# branch without a `moved` block, because the removal is intended and the
+# upgrade is documented as breaking in CHANGELOG.md. One full address per line,
+# as check-resource-addresses.sh prints it (for example
+# module.n8n.aws_s3_bucket.n8n[0]); an entry also covers that address's
+# instances and anything beneath it. A `#` starts a comment. Entries can be
+# deleted after the release that ships the removal.

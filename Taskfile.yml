@@ -68,6 +68,15 @@ tasks:
     cmds:
       - ./tests/scripts/check-helm-chart-coverage.sh
 
+  resource-addresses:
+    desc: >-
+      Fail when a resource address present at the latest release tag is gone
+      from the working tree without a moved block, after the comparison's own
+      offline test (requires Terraform and git tags; plans every example, slow).
+    cmds:
+      - ./tests/scripts/test-check-resource-addresses.sh
+      - ./tests/scripts/check-resource-addresses.sh
+
   webhook-routes:
     desc: >-
       Check local.n8n_webhook_path_prefixes against the routes n8n registers at
@@ -167,7 +176,7 @@ tasks:
   ci:
     desc: >-
       Run the full local loop (fmt, validate, test, chart, chart-coverage,
-      webhook-routes, drift-constraints, lint, terraform-floor, banners, example-parity, docs,
+      webhook-routes, resource-addresses, drift-constraints, lint, terraform-floor, banners, example-parity, docs,
       markdown). Mirrors every CI job except checkov, which is a hard-fail gate in CI but is left out
       here because it needs a pinned checkov install that the other tasks do
       not: run `task checkov` separately once you have it. `test` runs on the
@@ -181,6 +190,7 @@ tasks:
       - task: chart
       - task: chart-coverage
       - task: webhook-routes
+      - task: resource-addresses
       - task: drift-constraints
       - task: lint
       - task: terraform-floor
