@@ -168,12 +168,14 @@ run "external_redis" {
 }
 
 # A production concurrency limit lands in env.worker. Mutually exclusive with
-# n8n_worker_concurrency, so the two get separate runs.
+# n8n_worker_concurrency, so the two get separate runs. Pruning switched off
+# rides along here, with the other execution settings.
 run "execution_concurrency_limit" {
   command = plan
 
   variables {
     n8n_execution_concurrency_limit = 20
+    n8n_pruning_enabled             = false
   }
 }
 
@@ -185,12 +187,14 @@ run "worker_concurrency" {
   }
 }
 
-# Task runner image overrides and a custom launcher config.
+# Task runner image overrides, a custom launcher config, and a task timeout
+# (omitted from env.shared and env.taskRunner at its null default).
 run "task_runners_customised" {
   command = plan
 
   variables {
     n8n_task_runners_enabled         = true
+    n8n_task_runner_timeout          = 300
     n8n_task_runner_image_repository = "123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n-runners"
     n8n_task_runner_image_tag        = "3.4.1"
     n8n_task_runner_custom_config    = { config_map_name = "n8n-task-runners-custom" }
