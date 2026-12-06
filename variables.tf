@@ -1003,7 +1003,7 @@ variable "keda_chart_version" {
 }
 
 variable "n8n_image_tag" {
-  description = "n8n application image tag to deploy (e.g. \"3.4.1\"). When it is null (the default), the selected Helm chart's own default applies: chart 2.0.0 uses its appVersion, 3.4.1 (n8n 3.x), while 1.11.0 used the floating `stable` tag. Chart 2.x needs n8n 3.x, so a tag that reads as a version below 3.0 fails the plan (a precondition on helm_release.n8n): an n8n 2.x main stops at startup on chart 2.x. A chart upgrade can therefore downgrade an unpinned application. Inspect and pin the currently running n8n version before upgrading the chart; see docs/upgrading-n8n.md. Keep a concrete tag for reproducible, incremental upgrades. See <https://docs.n8n.io/2-0-breaking-changes/> for the n8n 2.x migration guide."
+  description = "n8n application image tag to deploy (e.g. \"3.4.1\"). When it is null (the default), the selected Helm chart's own default applies: every chart 2.x uses its appVersion, an n8n 3.x release (chart 1.11.0 used the floating `stable` tag). Chart 2.x needs n8n 3.x, so a tag that reads as a version below 3.0 fails the plan (a precondition on helm_release.n8n): an n8n 2.x main stops at startup on chart 2.x. A chart upgrade can therefore downgrade an unpinned application. Inspect and pin the currently running n8n version before upgrading the chart; see docs/upgrading-n8n.md. Keep a concrete tag for reproducible, incremental upgrades. See <https://docs.n8n.io/2-0-breaking-changes/> for the n8n 2.x migration guide."
   type        = string
   default     = null
 
@@ -1715,14 +1715,14 @@ variable "n8n_worker_pdb_enabled" {
 # ── Task runners ──────────────────────────────────────────────────────────────
 
 variable "n8n_task_runners_enabled" {
-  description = "Enable task runner sidecars for isolated JavaScript and Python code execution. In queue mode, upstream chart 2.0.0 places them on workers only, not main or webhook pods."
+  description = "Enable task runner sidecars for isolated JavaScript and Python code execution. In queue mode, which this module always runs, the chart places them on workers only, not main or webhook pods."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "n8n_task_runner_image_tag" {
-  description = "Image tag for the task runner sidecar (`n8nio/runners`). When it is null (the default), the chart falls back to the n8n application image's tag, which is the right behavior as long as that tag is a published n8n version. Set this to the underlying n8n version when running a custom application image whose tag is not one (e.g. n8n_image_tag = \"3.4.1-mypackages\" together with n8n_task_runner_image_tag = \"3.4.1\"); otherwise the sidecar tries to pull `n8nio/runners:3.4.1-mypackages` and every pod carrying a runner stays in ImagePullBackOff (workers only in upstream chart 2.0.0 queue mode). Reproduced on a live cluster, where kubelet reported `docker.io/n8nio/runners:<tag>: not found`; because the release waits for readiness, the apply blocks and then fails rather than completing with broken pods, and webhook processors are unaffected since they run no runner sidecar. The tag should match the n8n version in the application image, since the runner protocol is versioned with n8n. Ignored when n8n_task_runners_enabled = false."
+  description = "Image tag for the task runner sidecar (`n8nio/runners`). When it is null (the default), the chart falls back to the n8n application image's tag, which is the right behavior as long as that tag is a published n8n version. Set this to the underlying n8n version when running a custom application image whose tag is not one (e.g. n8n_image_tag = \"3.4.1-mypackages\" together with n8n_task_runner_image_tag = \"3.4.1\"); otherwise the sidecar tries to pull `n8nio/runners:3.4.1-mypackages` and every pod carrying a runner stays in ImagePullBackOff (workers only, in the queue mode this module always runs). Reproduced on a live cluster, where kubelet reported `docker.io/n8nio/runners:<tag>: not found`; because the release waits for readiness, the apply blocks and then fails rather than completing with broken pods, and webhook processors are unaffected since they run no runner sidecar. The tag should match the n8n version in the application image, since the runner protocol is versioned with n8n. Ignored when n8n_task_runners_enabled = false."
   type        = string
   default     = null
 

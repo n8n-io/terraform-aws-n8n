@@ -10559,8 +10559,8 @@ run "autoscaling_defaults_fit_the_default_node_group" {
   command = plan
 
   assert {
-    condition     = var.n8n_chart_version == "2.0.0" && local.n8n_peak_cpu_request_millis == 14200
-    error_message = "Upstream chart 2.0.0 must count runners only on workers: 14200m at default ceilings."
+    condition     = local.n8n_peak_cpu_request_millis == 14200
+    error_message = "Task runners must count on workers only, never on main or webhook processors: 14200m at default ceilings."
   }
 
   # No expect_failures: a warning from the capacity check would fail this run,
@@ -10647,7 +10647,7 @@ run "worker_keda_maximum_counts_against_the_same_budget" {
   ]
 }
 
-# Chart 1.12.0 places runners on workers only. Twelve mains now fit, while
+# Runners run on workers only, never on main. Twelve mains fit, while
 # thirteen exceed the 21,720m budget only when worker runners are enabled
 # (pinned here with the old webhook default of 8 to reproduce that boundary;
 # at the new webhook default of 4 thirteen mains with runners would fit). A
@@ -10709,16 +10709,22 @@ run "main_maximum_of_thirteen_fits_without_task_runners" {
   }
 }
 
-run "custom_chart_keeps_conservative_runner_accounting" {
+# Runner placement follows queue mode, which the module always uses, not the
+# chart's version or repository: a private mirror of the chart (or a newer
+# chart 2.x) is modeled exactly like the upstream default. The chart side of
+# that claim is checked by tests/scripts/check-main-chart.sh, which fails if a
+# rendered main or webhook processor carries a task-runner container.
+run "custom_chart_repository_counts_runners_on_workers_only" {
   command = plan
 
   variables {
     n8n_chart_repository = "oci://registry.example.com/charts"
+    n8n_chart_version    = "2.7.3"
   }
 
   assert {
-    condition     = local.n8n_peak_cpu_request_millis == 15400
-    error_message = "A custom repository need not share upstream topology at the same version."
+    condition     = local.n8n_peak_cpu_request_millis == 14200
+    error_message = "A mirrored or newer chart 2.x must count runners on workers only: 14200m at default ceilings, got ${local.n8n_peak_cpu_request_millis}m."
   }
 }
 
@@ -14752,8 +14758,8 @@ run "capacity_model_counts_each_pool_at_its_ceiling" {
   # Pool pods render from the chart's shared worker pod template, so each one
   # carries the task runner sidecar the default worker pods carry.
   assert {
-    condition     = local.n8n_peak_cpu_request_millis == 15400 + 9000
-    error_message = "total peak is ${local.n8n_peak_cpu_request_millis}m, expected the no-pools 15400m plus 9000m of pools"
+    condition     = local.n8n_peak_cpu_request_millis == 14200 + 9000
+    error_message = "total peak is ${local.n8n_peak_cpu_request_millis}m, expected the no-pools 14200m plus 9000m of pools"
   }
 }
 

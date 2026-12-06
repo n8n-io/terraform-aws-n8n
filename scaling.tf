@@ -121,23 +121,17 @@ locals {
   # in the interpolated arithmetic would abort the plan outright.
   n8n_cpu_requests = {
     main = var.n8n_main_cpu_request
-    # Workers carry a runner when enabled; webhook processors never do.
-    # Main placement depends on the selected chart, accounted for below.
+    # Only workers carry a runner. The module always runs queue mode, and in
+    # queue mode n8n's main never starts task runners (start.ts sets
+    # needsCodeExecution = false) and chart 2.x adds the runner container to
+    # main only without queue mode (n8n.mainTaskRunnersEnabled is
+    # taskRunners.enabled and not queueMode.enabled). Webhook processors never
+    # carry one. tests/scripts/check-main-chart.sh renders the pinned chart and
+    # fails if main or a webhook processor gains a runner container.
     task_runner = var.n8n_task_runners_enabled ? var.n8n_task_runner_cpu_request : "0"
     webhook     = var.n8n_webhook_cpu_request
     worker      = var.n8n_worker_cpu_request
   }
-
-  # Verified upstream 2.0.0 removes runners from queue-mode mains
-  # (n8n.mainTaskRunnersEnabled is taskRunners.enabled and not
-  # queueMode.enabled) around n8n.taskRunnerContainer. Strip build metadata
-  # only: previews, older/future releases and custom repositories keep the
-  # conservative main-sidecar allowance until their topology is verified.
-  n8n_chart_has_worker_only_runners = (
-    var.n8n_chart_repository == "oci://ghcr.io/n8n-io/n8n-helm-chart" &&
-    contains(["2.0.0"], split("+", var.n8n_chart_version)[0])
-  )
-  n8n_main_task_runner_cpu_millis = local.n8n_chart_has_worker_only_runners ? 0 : local.n8n_cpu_request_millis["task_runner"]
 
   # queueMode.workerReplicaCount in n8n.tf. The chart gates both
   # deployment-worker.yaml and scaledobject-worker.yaml on
@@ -227,7 +221,7 @@ locals {
   # schedulable at all, because each autoscaler can independently reach its own
   # maximum, and every declared pool adds one more autoscaler that can.
   n8n_peak_cpu_request_millis = local.n8n_cpu_requests_readable ? (
-    local.n8n_main_hpa_effective_max_replicas * (local.n8n_cpu_request_millis["main"] + local.n8n_main_task_runner_cpu_millis) +
+    local.n8n_main_hpa_effective_max_replicas * local.n8n_cpu_request_millis["main"] +
     local.n8n_worker_modeled_max_replicas * (local.n8n_cpu_request_millis["worker"] + local.n8n_cpu_request_millis["task_runner"]) +
     var.n8n_webhook_hpa_max_replicas * local.n8n_cpu_request_millis["webhook"] +
     local.n8n_pool_peak_cpu_request_millis
@@ -373,7 +367,7 @@ check "autoscaling_maxima_fit_node_group_capacity" {
     error_message = join("", [
       "Autoscaler maxima exceed the CPU the node group can ever schedule. At their ceilings the n8n pods ",
       "request ${local.n8n_peak_cpu_request_millis}m CPU ",
-      "(main ${local.n8n_main_hpa_effective_max_replicas} × ${local.n8n_cpu_request_millis["main"] + local.n8n_main_task_runner_cpu_millis}m, ",
+      "(main ${local.n8n_main_hpa_effective_max_replicas} × ${local.n8n_cpu_request_millis["main"]}m, ",
       "worker ${local.n8n_worker_modeled_max_replicas} × ${local.n8n_cpu_request_millis["worker"] + local.n8n_cpu_request_millis["task_runner"]}m, ",
       "webhook ${var.n8n_webhook_hpa_max_replicas} × ${local.n8n_cpu_request_millis["webhook"]}m",
       length(var.n8n_worker_pools) > 0 ? join("", [

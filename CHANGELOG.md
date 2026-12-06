@@ -158,6 +158,14 @@ before you apply. The changes that need a decision or an action:
 ### Changed
 
 - The module is now maintained by the n8n Enterprise Deployments team.
+- **The CPU capacity check counts task runners on workers only, for every
+  chart.** It used to also count a runner on every main for any chart other
+  than upstream `2.0.0`, including a private mirror of the chart
+  (`n8n_chart_repository`) and newer 2.x releases. The module always runs
+  queue mode, where neither n8n 3.x nor chart 2.x puts a runner on main. A
+  mirror at the default ceilings now models `14,200m` instead of `15,400m`,
+  so the `autoscaling_maxima_fit_node_group_capacity` warning can stop firing
+  for a configuration that never needed the extra CPU.
 - **`n8n_task_runner_timeout` now defaults to `null`** (was `300`). The
   module then sends no `N8N_RUNNERS_TASK_TIMEOUT`, and n8n's own default
   applies: 60 seconds on n8n 3.x. Set `300` to keep the old limit.
