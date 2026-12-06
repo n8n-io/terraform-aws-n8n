@@ -53,6 +53,10 @@ before you apply. The changes that need a decision or an action:
 
 ### Added
 
+- A weekly workflow (`.github/workflows/bump-chart-version.yml`) opens a pull
+  request moving `n8n_chart_version` to the newest n8n chart in the same
+  major, using `scripts/bump-chart-version.sh`. It never crosses a chart
+  major and never merges; see `docs/versioning.md`.
 - `n8n_helm_atomic` (bool, default `false`): sets `atomic` on the n8n
   Helm release. Before this input it was always `true`, together with
   `cleanup_on_fail`, which is now always `false`: it ran before the

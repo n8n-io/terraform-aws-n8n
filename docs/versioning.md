@@ -18,7 +18,7 @@ waiting for a user to report a version nobody re-checked.
 | `random` provider constraint | `versions.tf` (root, `examples/large`) | Patch-safe |
 | `time` provider constraint | `versions.tf` (root only) | Patch-safe |
 | `required_version` (Terraform CLI floor) | 13 `versions.tf`/`providers.tf` files: root, `modules/controllers`, and every `examples/*` | Verification-required. Must stay equal to `TF_FLOOR_VERSION` (below) |
-| `n8n_chart_version` default | `variables.tf` | Minor-required for same-major bumps; a chart major (e.g. `1.x` to `2.x`) is Verification-required — see [Chart 2.0 upgrade requirements](#chart-20-upgrade-requirements) |
+| `n8n_chart_version` default | `variables.tf` | Minor-required for same-major bumps, opened weekly by a workflow (see [Weekly n8n chart bump](#weekly-n8n-chart-bump)); a chart major (e.g. `1.x` to `2.x`) is Verification-required — see [Chart 2.0 upgrade requirements](#chart-20-upgrade-requirements) |
 | `lbc_chart_version`, `cluster_autoscaler_chart_version`, `metrics_server_chart_version`, `keda_chart_version` defaults | `variables.tf` | Minor-required |
 | `kubernetes_version` default | `variables.tf`, and independently in `examples/customer-managed-cluster` and `examples/customer-managed-everything` | Verification-required (stays `1.35`; see below for why `1.36` isn't a currency gap) |
 | `db_engine_version` default | `variables.tf` | Minor-required |
@@ -103,6 +103,43 @@ recreate whatever the module already manages under that address (a namespace,
 in this module's case, taking everything inside it down too), which is worse
 than living with the provider's deprecation warning until it ships that
 support.
+
+## Weekly n8n chart bump
+
+`.github/workflows/bump-chart-version.yml` runs every Thursday, the morning
+after the chart's Wednesday release. It finds the newest numbered chart in
+the major `n8n_chart_version` is on, reading the `ghcr.io` registry Helm pulls
+from, and, if the module is behind, runs `scripts/bump-chart-version.sh` and
+opens or updates one pull request from `automated/bump-n8n-chart`. It never
+crosses a chart major, never moves backwards, and never merges.
+
+The script carries what this tier asks for: the new default, the
+`docs/helm-chart-coverage.md` version line and `image.tag` row, and a
+regenerated `README.md`. It writes no CHANGELOG entry: release-please builds
+the changelog from the pull request's conventional-commit title. The pull
+request body
+carries the `values.yaml` diff. CI then runs the checks this tier lists on
+the new chart: `check-main-chart.sh`, `check-helm-chart-coverage.sh` and
+`check-webhook-routes.sh`. A green bump pull request means those checks
+passed with no edits, not that the release is understood. The reviewer still
+reads the chart's release notes and checks the diff against the coverage
+rows. When a chart change reaches the module, the reviewer adds an upgrade
+section here and in `docs/upgrading-n8n.md`, as for the 1.x bumps below.
+
+Nothing in the module is keyed to a specific chart release within a major.
+The capacity model in `scaling.tf` used to count task runners on main for any
+chart outside a hand-maintained list of verified releases, which made every
+bump fail `terraform test` until someone extended the list. It no longer
+needs the list. The module always runs queue mode, where n8n 3.x's main never
+starts task runners, and where chart 2.x renders the runner container on
+workers only (`n8n.mainTaskRunnersEnabled` is `taskRunners.enabled and not
+queueMode.enabled`). `check-main-chart.sh` fails if a rendered main or
+webhook processor ever carries one.
+
+The workflow pushes and opens the pull request with a GitHub App token
+(`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), not `GITHUB_TOKEN`: GitHub
+does not run workflows for pushes made with `GITHUB_TOKEN`, so the bump would
+never be tested.
 
 ## Chart 1.12.0 upgrade requirements
 
