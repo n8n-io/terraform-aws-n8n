@@ -168,6 +168,14 @@ before you apply. The changes that need a decision or an action:
   `[chart]` (chart 2.0.0 also rejects it) or `[module]` (only the module's
   plan-time guard does), with the `helm template` check to re-run on a
   chart bump. Comments only; no change for callers.
+- CI's new `helm-render` job runs `tests/scripts/check-helm-render.sh`,
+  which renders `local.n8n_helm_values` with `helm template` against the
+  pinned chart: for twelve input combinations of the module itself
+  (`tests/helm-render.tftest.hcl`; a thirteenth, worker pools, is skipped
+  until its preview chart is published), and for `examples/small` and
+  `examples/medium` as real callers. Chart 2.0's strict values schema means a
+  retired or misspelt key now fails here instead of at apply. No change for
+  callers.
 - **Breaking: this module's Helm values now target the n8n chart's 2.0
   input schema** (env as per-component maps,
   [n8n-io/n8n-hosting#250](https://github.com/n8n-io/n8n-hosting/pull/250);

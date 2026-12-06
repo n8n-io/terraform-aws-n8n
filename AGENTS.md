@@ -199,6 +199,7 @@ expected by the Terraform Registry:
 | `tests/scripts/verify-custom-image.sh` | Post-`apply` check for baked-in community nodes (`n8n_image_repository` + `n8n_custom_extensions_path`). |
 | `tests/scripts/verify-worker-pools.sh` | Post-`apply` check that `n8n_worker_pools` actually rendered: counts pool Deployments and ScaledObjects against the declared list, which is the only place a chart that ignored `queueMode.workerGroups` is visible. |
 | `tests/scripts/check-main-chart.sh` | Renders the pinned n8n chart for one, two, and three mains and checks the topology locals against it (CI `chart` job). |
+| `tests/scripts/check-helm-render.sh` | Renders the Helm values the module sends to `helm_release.n8n` against the chart version that release pins: runs `tests/helm-render.tftest.hcl` at the root (one run per group of inputs that changes the values' shape) and in `examples/small` and `examples/medium`, lifts each run's planned values out of `terraform test -json`, and runs `helm template` on them (CI `helm-render` job, `task helm-render`). |
 | `tests/scripts/check-helm-chart-coverage.sh` | Fails when `docs/helm-chart-coverage.md`'s version line or top-level key set is stale against the pinned chart (CI `chart-coverage` job). |
 | `tests/scripts/check-webhook-routes.sh` | Fails when `local.n8n_webhook_path_prefixes` and the routes n8n registers in its `if (this.webhooksEnabled)` block disagree, at the n8n version the pinned chart ships. Reads n8n's source from GitHub at that tag. Exit `1` is a mismatch; exit `2` means nothing was compared, with `FETCH FAILED` or `PARSE FAILED` (CI `webhook-routes` job, `task webhook-routes`). |
 | `tests/scripts/test-check-webhook-routes.sh` | Offline, no-network test for `check-webhook-routes.sh`: runs the real script against small synthetic fixtures and asserts the exit code and message for each outcome, including the main `PARSE FAILED` paths. Runs first in the same `webhook-routes` CI job. |
@@ -210,7 +211,7 @@ expected by the Terraform Registry:
 | `tests/scripts/chart-values-diff.sh` | Diffs the pinned n8n chart's `values.yaml` against a candidate version via `helm show values` (`task chart-diff CANDIDATE=<version>`). Informational, never bumps a pin, not in CI. |
 | `tests/scripts/lib/tf-defaults.sh` | Shared `read_default` awk helper that reads a variable's string default out of `variables.tf`. Sourced by `check-version-drift.sh`, `check-helm-chart-coverage.sh`, `check-webhook-routes.sh` and `chart-values-diff.sh`; the one place that knows the format. |
 | `docs/`                           | Long-form supplementary docs (troubleshooting, post-deploy, cleanup, upgrades, Pod Identity, Helm chart coverage, Istio ingress routing, version currency policy). |
-| `.github/workflows/`              | `terraform-tests.yml`: fmt, validate, test, test-floor, chart, chart-coverage, webhook-routes, drift-constraints, tflint, checkov, docs, markdownlint. `version-drift.yml`: weekly report-only pin drift, synced to a tracking issue. |
+| `.github/workflows/`              | `terraform-tests.yml`: fmt, validate, test, test-floor, chart, helm-render, chart-coverage, webhook-routes, drift-constraints, tflint, checkov, docs, markdownlint. `version-drift.yml`: weekly report-only pin drift, synced to a tracking issue. |
 | `.github/CODEOWNERS`              | Default reviewers for PRs.                                  |
 | `Taskfile.yml`                    | Optional convenience wrapper (`task ci`) around the local dev loop below; CI does not depend on it. |
 
@@ -347,6 +348,42 @@ pin, and probes, the way `tests/defaults.tftest.hcl`'s
   jq); CI runs the same script. It does not run Kubernetes controllers or
   prove the full Helm resource wiring, which still needs a real plan and
   staging rollout/drain test.
+- `tests/scripts/check-helm-render.sh` renders the values map the module
+  sends to `helm_release.n8n` (`local.n8n_helm_values`, `n8n.tf`) against the
+  chart version the release pins, with `helm template`. It matters because
+  chart 2.0's values schema is strict: a retired, misspelt or misplaced key
+  fails the apply, and an ordinary mocked plan leaves the values unknown
+  (see the first "Known mock provider limitations" bullet). Each target's
+  `tests/helm-render.tftest.hcl` pins everything the map reads that would
+  otherwise be unknown, which makes the planned `values` known: endpoints
+  and the Redis AUTH token with `override_resource` (`override_during =
+  plan`), the account ID with `override_data`, and in the examples
+  `module.vpc` with `override_module`. The script renders every run in the
+  file, and fails a run whose values are still unknown. Targets:
+  - **The module root** is where coverage lives: one run per group of inputs
+    that adds, removes or reshapes keys (single main, caller-managed
+    Secrets and database, license certificate, Redis TLS and AUTH, external
+    Redis, the two concurrency settings, task runner options, custom image
+    and pod options, observability and integrations). **When you add a
+    branch to the values map, add its inputs to the run whose theme fits, or
+    a new run.** The worker-pools run is skipped, printed, while its preview
+    chart is unpublished.
+  - **`examples/small` and `examples/medium`** check that a real caller's
+    wiring renders. They also pin `module.vpc` with `override_module`: the
+    example's `depends_on` otherwise defers every data source in the module,
+    including the account-ID read the S3 bucket name embeds. The other
+    examples are not targets on purpose: they add no value shapes the root
+    runs don't already render. Several also can't be targets as they are:
+    `large` and the customer-managed Redis, cluster and everything examples
+    only plan under mocks with the module's `depends_on` removed, and three
+    advisory `check` blocks stop `terraform test -json` emitting a plan.
+
+  It proves the values render; it says nothing about whether a cluster
+  accepts the objects. It also can't catch a typo the chart's schema doesn't
+  check: env var names under `env.*` (only their format is checked), or the
+  contents of `extraVolumes`, `dnsConfig`, `podAnnotations` and the KEDA
+  trigger `metadata`. The plan-time asserts on the module's locals cover
+  those.
 - `tests/scripts/check-helm-chart-coverage.sh` pulls the pinned n8n chart's
   `values.yaml` and fails if `docs/helm-chart-coverage.md`'s "Verified against
   chart version" line disagrees with `n8n_chart_version`'s default, or if the
@@ -406,12 +443,17 @@ file. Use `command = plan` unless you specifically need apply semantics.
 
 #### Known mock provider limitations
 
-- **`helm_release.values` is unknown at plan time.** The `values` argument is
-  a locally-computed `yamlencode()` block, but because it belongs to a
-  resource that depends on `kubernetes_namespace` (whose attributes are
-  `(known after apply)` under the mock provider), the whole resource —
-  including its inputs — is deferred. You cannot assert on Helm values
-  content in `command = plan` tests.
+- **`helm_release.values` is unknown at plan time.** The values map reads
+  attributes only AWS knows (the database and Redis endpoints, and the
+  generated Redis AUTH token once it is hashed into a pod annotation). In an
+  example whose module call has a `depends_on`, the account ID the S3 bucket
+  name embeds is deferred too. So under mocks the whole `yamlencode()` string
+  is `(known after apply)` and a `command = plan` test cannot assert on it.
+  `tests/helm-render.tftest.hcl` shows the way round it: pin those values
+  with `override_resource` / `override_data` (`override_during = plan`), or
+  `override_module` on whatever the `depends_on` waits for, and the values
+  become known. That file exists to
+  feed `tests/scripts/check-helm-render.sh`, not to assert on values.
 - **`command = apply` under mocks fails ARN validation.** The AWS mock
   provider generates random strings for computed attributes. Resources that
   consume an ARN as an input (`aws_iam_role_policy_attachment.policy_arn`,
@@ -693,6 +735,7 @@ terraform init -backend=false                  # at module root
 terraform validate
 terraform test -verbose                        # plan-time, no AWS creds needed
 tests/scripts/check-main-chart.sh              # chart rendering, Helm + jq needed
+tests/scripts/check-helm-render.sh             # the module's Helm values render, Helm + jq needed
 tests/scripts/check-helm-chart-coverage.sh     # helm-chart-coverage.md drift, Helm needed
 tests/scripts/test-check-webhook-routes.sh     # route check's own offline test
 tests/scripts/check-webhook-routes.sh          # webhook prefixes vs n8n's routes, Helm + curl needed
