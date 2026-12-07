@@ -780,8 +780,10 @@ entry, both built from the conventional commit titles merged since the last
 tag. Merging the PR creates the tag and the GitHub release, and the Terraform
 Registry picks up the tag.
 
-- **The squash-merge title is the changelog line.** `feat` and `fix` set the
-  bump, and `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change.
+- **The squash-merge title is the changelog line.** Only `feat`, `fix`,
+  `perf`, `revert`, `docs` and `refactor` titles appear in it and lead to a
+  release. `feat` bumps the minor version and the others the patch, and
+  `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change.
 - **Custom release notes go on the release PR.** For upgrade steps or a
   summary, edit its `CHANGELOG.md` entry just before merging. release-please
   rebuilds the PR on every merge to `main`, which drops earlier edits.
