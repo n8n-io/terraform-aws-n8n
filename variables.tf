@@ -1883,11 +1883,10 @@ variable "n8n_task_runner_custom_config" {
 
       kubectl rollout restart deploy/n8n-worker -n <namespace>
 
-    Upstream chart 2.0.0 mounts this config only on workers in queue mode.
-    With n8n 3.0, a config copied from n8n 2.x must also add
-    `--no-experimental-webstorage` to the JavaScript runner's arguments.
-    For older or custom charts that also place runners on mains, restart
-    deploy/n8n-main too. Each n8n_worker_pools pool on a suitable preview or
+    In queue mode, which this module always runs, the chart mounts this
+    config only on workers. With n8n 3.0, a config copied from n8n 2.x must
+    also add `--no-experimental-webstorage` to the JavaScript runner's
+    arguments. Each n8n_worker_pools pool on a suitable preview or
     verified custom chart also mounts it; roll those by label:
 
       kubectl rollout restart deployment \

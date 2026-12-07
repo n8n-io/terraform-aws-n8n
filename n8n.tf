@@ -859,7 +859,7 @@ locals {
     # autoscaler owns the count, which this module's worker deployment always
     # satisfies (keda.enabled = true with non-empty keda.worker.triggers
     # below, and workerReplicaCount is never 0; see below), so on every chart
-    # this module accepts, workerReplicaCount no longer reaches the worker's
+    # 2.x, workerReplicaCount no longer reaches the worker's
     # spec.replicas.
     # deployment-webhook-processor.yaml carries the identical
     # chart-side guard from the same release, but this module never
