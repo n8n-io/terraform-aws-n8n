@@ -1,57 +1,36 @@
-# Opens and maintains the release PR, and tags a release when it merges.
-#
-# release-please reads the conventional commit titles merged to main since the
-# last release, proposes the next version, and keeps one release PR open with
-# the CHANGELOG.md entry for it. Merging that PR creates the tag and a GitHub
-# release whose notes are the same entry. There is no publish step: the
-# Terraform Registry picks up new tags from the repository on its own.
-#
-# Mirrors n8n-io/n8n-hosting's release.yml, without the chart publish job. Two
-# differences from the chart:
-# - Tags have no `v` prefix, so they continue the existing 0.1.0 ... 0.6.0
-#   series. The registry accepts either form.
-# - Pre-1.0, a breaking commit makes the next version 1.0.0. The config sets
-#   neither bump-minor-pre-major nor bump-patch-for-minor-pre-major because
-#   the 0.x line is not continued.
+# Runs release-please, which keeps a release PR open with the next version and
+# its CHANGELOG.md entry. Merging the PR tags the release, and the Terraform
+# Registry picks up the tag.
 name: Release
 
 on:
   push:
     branches: [main]
 
-# Granted per job below.
 permissions: {}
 
-# A single pending run, so two quick merges cannot race to update the release
-# PR. A queued run is never cancelled mid-release.
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   release:
-    # A fork inherits this workflow, and has nothing to release.
+    # Skip on forks.
     if: github.repository == 'n8n-io/terraform-aws-n8n'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     env:
-      # Mapped here because the `secrets` context is not available to a step's
-      # `if`, and the step below has to be able to tell whether the App exists.
+      # Step `if` conditions can't read `secrets`, so it's mapped here.
       RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
     steps:
-      # A PR opened with GITHUB_TOKEN triggers no pull_request event, so the
-      # release PR would get no terraform-tests.yml run at all. Opening it as
-      # a GitHub App makes CI run on it like any other PR.
-      #
-      # Skipped while the App's secrets are absent. release-please then falls
-      # back to GITHUB_TOKEN, so releases still work (without CI on the release
-      # PR) and switch over on their own once the secrets land.
+      # PRs opened with GITHUB_TOKEN don't trigger CI, so the release PR is
+      # opened as the App when its secrets are set.
       - name: Mint bot token
         id: app-token
         if: env.RELEASE_APP_ID != ''
-        # SHA pinned because this one is handed a private key.
+        # SHA pinned because it's handed a private key.
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}

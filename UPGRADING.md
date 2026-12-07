@@ -1,8 +1,7 @@
 # Upgrading the module
 
-This file explains what to change when you upgrade across a release that needs
-action from you. The [changelog](./CHANGELOG.md) lists every release. Releases
-up to `0.6.0` carry their upgrade notes in the changelog itself.
+What to change when you upgrade from `0.6.x`. The
+[changelog](./CHANGELOG.md) lists every release.
 
 ## Upgrading from 0.6.x
 

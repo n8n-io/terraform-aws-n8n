@@ -921,7 +921,7 @@ variable "keda_chart_repository" {
 # That is the intended cost: a deliberate, reviewable upgrade in a plan beats a
 # version nobody chose. Override any of these to stay where you are.
 #
-# Bumping a default here is a module change worth its own UPGRADING.md note,
+# Bumping a default here is a module change worth its own release note,
 # because it upgrades a cluster-scoped controller for every consumer who has
 # not pinned. See AGENTS.md → "When adding a new input".
 

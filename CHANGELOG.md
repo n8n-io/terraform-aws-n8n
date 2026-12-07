@@ -3,9 +3,7 @@
 All notable changes to this module are documented in this file.
 
 This file is automatically managed by
-[Release Please](https://github.com/googleapis/release-please), from the
-conventional commit titles merged to `main`. What to change when you upgrade
-is in [UPGRADING.md](./UPGRADING.md).
+[Release Please](https://github.com/googleapis/release-please).
 
 Releases up to `0.6.0` were written by hand in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, with their
