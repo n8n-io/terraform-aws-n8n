@@ -68,9 +68,7 @@ else
   app_version=$(console <<< "yamldecode(file(\"$tmp/n8n/Chart.yaml\")).appVersion")
 fi
 # The explicit-tag scenarios below need tags that differ from the chart's
-# appVersion: with the same value, "explicit tag wins" and "falls back to
-# appVersion" would pass by coincidence. Checked here rather than pinning
-# appVersion, so a chart bump within the major needs no edit to this script.
+# appVersion, or they would pass by coincidence.
 [[ "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
   || { echo "FAIL: chart appVersion '$app_version' is not an n8n version" >&2; exit 1; }
 case "$app_version" in
@@ -216,8 +214,6 @@ echo "PASS: chart $chart_version, main/worker/webhook-processor containers load 
 
 # Explicit app tags must override appVersion; runner tags follow the app unless
 # explicitly set. Custom repositories must not reset either explicit tag.
-# The explicit scenario deliberately picks tags other than the pinned
-# chart's appVersion (checked after the chart is pulled, above).
 for scenario in explicit custom; do
   args=(--set-string image.tag=2.39.6)
   repository=docker.n8n.io/n8nio/n8n

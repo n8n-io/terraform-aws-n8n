@@ -121,13 +121,8 @@ locals {
   # in the interpolated arithmetic would abort the plan outright.
   n8n_cpu_requests = {
     main = var.n8n_main_cpu_request
-    # Only workers carry a runner. The module always runs queue mode, and in
-    # queue mode n8n's main never starts task runners (start.ts sets
-    # needsCodeExecution = false) and chart 2.x adds the runner container to
-    # main only without queue mode (n8n.mainTaskRunnersEnabled is
-    # taskRunners.enabled and not queueMode.enabled). Webhook processors never
-    # carry one. tests/scripts/check-main-chart.sh renders the pinned chart and
-    # fails if main or a webhook processor gains a runner container.
+    # Only workers carry a runner: in queue mode, which the module always
+    # runs, the chart puts none on main or webhook processors.
     task_runner = var.n8n_task_runners_enabled ? var.n8n_task_runner_cpu_request : "0"
     webhook     = var.n8n_webhook_cpu_request
     worker      = var.n8n_worker_cpu_request

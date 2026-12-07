@@ -1,32 +1,10 @@
 #!/usr/bin/env bash
 # bump-chart-version.sh: move n8n_chart_version's default to a newer chart in
-# the same major, and update everything a chart bump has to carry with it.
+# the same major, and update the coverage doc and README to match.
 #
-# .github/workflows/bump-chart-version.yml runs this every week; it also works
-# by hand. It rewrites:
-#   - variables.tf: n8n_chart_version's default.
-#   - docs/helm-chart-coverage.md: the "Verified against chart version" line
-#     and the image.tag row's appVersion, which
-#     tests/scripts/check-helm-chart-coverage.sh requires to match the pin.
-#   - README.md: regenerated with terraform-docs, since the reference table
-#     shows the default (CI's docs job fails otherwise).
-#
-# It writes no CHANGELOG entry: release-please builds the changelog from the
-# pull request's conventional-commit title.
-#
-# It does not decide whether the new chart is safe. That is what CI does on
-# the pull request: check-main-chart.sh renders the new chart,
-# check-helm-chart-coverage.sh compares its top-level values keys, and
-# check-webhook-routes.sh compares the new n8n's webhook routes. A human
-# reviews the result.
-#
-# Only moves forward within the current chart major. A chart major changes
-# how values reach n8n and is Verification-required work (docs/versioning.md),
-# so it is a hand-written pull request, not this script.
-#
-# Every rewrite is an exact match on the current text and must hit exactly
-# once; if the wording around a pin has changed, this fails rather than
-# leaving a stale value behind, and writes nothing.
+# Run weekly by .github/workflows/bump-chart-version.yml, or by hand. It
+# refuses to cross a major, move backwards or downgrade n8n, and writes
+# nothing if a file's wording no longer matches what it expects.
 #
 # Usage: scripts/bump-chart-version.sh <version>   e.g. 2.1.0
 # Requires: helm, python3, terraform-docs (the version in

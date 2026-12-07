@@ -1,18 +1,6 @@
-# Opens the weekly pull request moving n8n_chart_version to the newest chart.
-#
-# The n8n Helm chart releases on Wednesdays (n8n-io/n8n-hosting's own weekly
-# n8n bump). Every Thursday this resolves the newest numbered chart in the
-# major the module is pinned to, and if the module is behind, runs
-# scripts/bump-chart-version.sh and opens or updates one pull request.
-#
-# The pull request is not merged automatically. CI decides whether it is
-# green: the `chart` job renders the new chart, `chart-coverage` compares its
-# top-level values keys with docs/helm-chart-coverage.md, and `webhook-routes`
-# compares the new n8n's webhook routes with n8n_webhook_path_prefixes. A
-# human reviews it either way; the body says what to look at.
-#
-# Only moves forward within the current chart major. A chart major, or a
-# rollback, is a hand-written pull request.
+# Opens a weekly pull request moving n8n_chart_version to the newest chart in
+# the same major. Runs on Thursdays, the morning after the chart's Wednesday
+# release. It never crosses a major, moves backwards or merges.
 name: Bump n8n chart version
 
 on:

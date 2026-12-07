@@ -106,40 +106,10 @@ support.
 
 ## Weekly n8n chart bump
 
-`.github/workflows/bump-chart-version.yml` runs every Thursday, the morning
-after the chart's Wednesday release. It finds the newest numbered chart in
-the major `n8n_chart_version` is on, reading the `ghcr.io` registry Helm pulls
-from, and, if the module is behind, runs `scripts/bump-chart-version.sh` and
-opens or updates one pull request from `automated/bump-n8n-chart`. It never
-crosses a chart major, never moves backwards, and never merges.
-
-The script carries what this tier asks for: the new default, the
-`docs/helm-chart-coverage.md` version line and `image.tag` row, and a
-regenerated `README.md`. It writes no CHANGELOG entry: release-please builds
-the changelog from the pull request's conventional-commit title. The pull
-request body
-carries the `values.yaml` diff. CI then runs the checks this tier lists on
-the new chart: `check-main-chart.sh`, `check-helm-chart-coverage.sh` and
-`check-webhook-routes.sh`. A green bump pull request means those checks
-passed with no edits, not that the release is understood. The reviewer still
-reads the chart's release notes and checks the diff against the coverage
-rows. When a chart change reaches the module, the reviewer adds an upgrade
-section here and in `docs/upgrading-n8n.md`, as for the 1.x bumps below.
-
-No allowlist of chart releases needs extending on a bump.
-The capacity model in `scaling.tf` used to count task runners on main for any
-chart outside a hand-maintained list of verified releases, which made every
-bump fail `terraform test` until someone extended the list. It no longer
-needs the list. The module always runs queue mode, where n8n 3.x's main never
-starts task runners, and where chart 2.x renders the runner container on
-workers only (`n8n.mainTaskRunnersEnabled` is `taskRunners.enabled and not
-queueMode.enabled`). `check-main-chart.sh` fails if a rendered main or
-webhook processor ever carries one.
-
-The workflow pushes and opens the pull request with a GitHub App token
-(`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`), not `GITHUB_TOKEN`: GitHub
-does not run workflows for pushes made with `GITHUB_TOKEN`, so the bump would
-never be tested.
+`.github/workflows/bump-chart-version.yml` runs every Thursday and opens a pull
+request moving `n8n_chart_version` to the newest chart in the same major. It
+never crosses a major or merges on its own, so each bump is reviewed before it
+lands.
 
 ## Chart 1.12.0 upgrade requirements
 
@@ -153,9 +123,7 @@ its running version before changing the chart; see
 Rendering tests cover fallback and explicit image tags, custom repositories,
 and worker-only task runners in queue mode. The capacity model removes main
 runner requests for upstream `1.12.0`, `1.13.0`, `1.14.0`, `1.15.0` and `1.16.0`, ignoring build metadata
-but not prerelease suffixes. That exception has since been removed: see
-[Weekly n8n chart bump](#weekly-n8n-chart-bump) for why the model now counts
-runners on workers only for every chart. Worker pools still require
+but not prerelease suffixes. That exception was later removed. Worker pools still require
 their separate preview or verified custom chart.
 
 ## Chart 1.13.0 upgrade requirements
