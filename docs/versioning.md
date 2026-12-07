@@ -126,7 +126,7 @@ reads the chart's release notes and checks the diff against the coverage
 rows. When a chart change reaches the module, the reviewer adds an upgrade
 section here and in `docs/upgrading-n8n.md`, as for the 1.x bumps below.
 
-Nothing in the module is keyed to a specific chart release within a major.
+No allowlist of chart releases needs extending on a bump.
 The capacity model in `scaling.tf` used to count task runners on main for any
 chart outside a hand-maintained list of verified releases, which made every
 bump fail `terraform test` until someone extended the list. It no longer
@@ -153,8 +153,9 @@ its running version before changing the chart; see
 Rendering tests cover fallback and explicit image tags, custom repositories,
 and worker-only task runners in queue mode. The capacity model removes main
 runner requests for upstream `1.12.0`, `1.13.0`, `1.14.0`, `1.15.0` and `1.16.0`, ignoring build metadata
-but not prerelease suffixes. Verify topology before extending that
-exception to any other release or repository. Worker pools still require
+but not prerelease suffixes. That exception has since been removed: see
+[Weekly n8n chart bump](#weekly-n8n-chart-bump) for why the model now counts
+runners on workers only for every chart. Worker pools still require
 their separate preview or verified custom chart.
 
 ## Chart 1.13.0 upgrade requirements

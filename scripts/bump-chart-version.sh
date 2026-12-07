@@ -26,7 +26,7 @@
 #
 # Every rewrite is an exact match on the current text and must hit exactly
 # once; if the wording around a pin has changed, this fails rather than
-# leaving a stale value behind.
+# leaving a stale value behind, and writes nothing.
 #
 # Usage: scripts/bump-chart-version.sh <version>   e.g. 2.1.0
 # Requires: helm, python3, terraform-docs (the version in
@@ -89,39 +89,50 @@ if [[ "${target_app%%.*}" != "${current_app%%.*}" ]]; then
   echo "chart $target ships n8n $target_app, a different n8n major from $current_app. Not a mechanical bump." >&2
   exit 1
 fi
+# Unpinned callers run the chart's appVersion, so a newer chart shipping an
+# older n8n would downgrade them.
+if [[ "$(printf '%s\n%s\n' "$current_app" "$target_app" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$target_app" ]]; then
+  echo "chart $target ships n8n $target_app, older than $current_app in chart $current. Unpinned callers would downgrade n8n." >&2
+  exit 1
+fi
 
 python3 -I - "$current" "$target" "$current_app" "$target_app" <<'PY'
 import re
 import sys
 
 cur, new, cur_app, new_app = sys.argv[1:]
+# Every rewrite is computed in memory first and nothing is written until all
+# of them have matched, so a failed match leaves the tree untouched.
+pending = {}
+
+
+def read(path):
+    if path not in pending:
+        with open(path, encoding="utf-8") as f:
+            pending[path] = f.read()
+    return pending[path]
 
 
 def replace_once(path, old, repl):
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+    text = read(path)
     count = text.count(old)
     if count != 1:
         sys.exit(f"{path}: expected exactly one {old!r}, found {count}. "
                  "Its wording changed; update scripts/bump-chart-version.sh.")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text.replace(old, repl))
+    pending[path] = text.replace(old, repl)
 
 
 # variables.tf: only the default inside the n8n_chart_version block.
 path = "variables.tf"
-with open(path, encoding="utf-8") as f:
-    text = f.read()
+text = read(path)
 block = re.search(r'variable "n8n_chart_version" \{.*?\n\}', text, re.S)
 if not block:
     sys.exit(f"{path}: no n8n_chart_version block")
 old_default = f'default     = "{cur}"'
 if block.group(0).count(old_default) != 1:
     sys.exit(f"{path}: expected one {old_default!r} in n8n_chart_version")
-text = text[:block.start()] + block.group(0).replace(
+pending[path] = text[:block.start()] + block.group(0).replace(
     old_default, f'default     = "{new}"') + text[block.end():]
-with open(path, "w", encoding="utf-8") as f:
-    f.write(text)
 
 doc = "docs/helm-chart-coverage.md"
 replace_once(doc, f"**Verified against chart version `{cur}`**",
@@ -131,6 +142,10 @@ replace_once(doc, f"reflects `{cur}`'s `values.yaml` keys",
              f"reflects `{new}`'s `values.yaml` keys")
 replace_once(doc, f"`appVersion: {cur_app}` in `{cur}`",
              f"`appVersion: {new_app}` in `{new}`")
+
+for path, text in pending.items():
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
 PY
 
 terraform-docs . >/dev/null

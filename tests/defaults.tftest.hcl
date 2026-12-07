@@ -10712,8 +10712,9 @@ run "main_maximum_of_thirteen_fits_without_task_runners" {
 # Runner placement follows queue mode, which the module always uses, not the
 # chart's version or repository: a private mirror of the chart (or a newer
 # chart 2.x) is modeled exactly like the upstream default. The chart side of
-# that claim is checked by tests/scripts/check-main-chart.sh, which fails if a
-# rendered main or webhook processor carries a task-runner container.
+# that claim is checked only for the pinned upstream chart, by
+# tests/scripts/check-main-chart.sh, which fails if a rendered main or webhook
+# processor carries a task-runner container. A mirror is not rendered.
 run "custom_chart_repository_counts_runners_on_workers_only" {
   command = plan
 

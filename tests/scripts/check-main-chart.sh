@@ -71,8 +71,8 @@ fi
 # appVersion: with the same value, "explicit tag wins" and "falls back to
 # appVersion" would pass by coincidence. Checked here rather than pinning
 # appVersion, so a chart bump within the major needs no edit to this script.
-[[ "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-  || { echo "FAIL: chart appVersion '$app_version' is not a concrete n8n version" >&2; exit 1; }
+[[ "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+  || { echo "FAIL: chart appVersion '$app_version' is not an n8n version" >&2; exit 1; }
 case "$app_version" in
   2.39.6|2.41.4) echo "FAIL: appVersion $app_version collides with an explicit-tag scenario below; pick other tags" >&2; exit 1 ;;
 esac
