@@ -37,7 +37,7 @@ waiting for a user to report a version nobody re-checked.
 
 **Patch-safe.** A newer patch/minor release with no known breaking change and
 no plan-time diff for existing deployments. Bump in the same PR as any other
-change, or standalone with a one-line CHANGELOG entry. No re-verification
+change, or standalone as its own `chore` or `fix` PR. No re-verification
 beyond the normal `terraform test`/`tflint`/`checkov` loop.
 
 **Minor-required.** Moves a default that changes what `terraform apply`
@@ -53,8 +53,8 @@ caller that explicitly pins the variable in their own configuration is
 unaffected either way. This
 module is still pre-1.0 either way, and the [stability
 contract](../README.md#stability--versioning) treats a changed default as a
-minor-version-boundary change regardless. Needs: a CHANGELOG entry under
-**Changed** naming the old and new value and stating plainly that unpinned
+minor-version-boundary change regardless. Needs: an `UPGRADING.md` note
+naming the old and new value and stating plainly that unpinned
 callers move too, a `docs/helm-chart-coverage.md` re-verification when it's
 the n8n chart (see that doc's own instructions; `task chart-diff
 CANDIDATE=<version>` prints the `values.yaml` diff that re-verification
@@ -67,7 +67,7 @@ the new n8n registers a production webhook route that
 pull request. For a controller chart, also compare the new `appVersion`'s
 supported Kubernetes range against every `kubernetes_version` this module
 accepts, not only the default: metrics-server chart `3.14.0` moved the
-floor from `1.31` to `1.34` in a chart minor, which the CHANGELOG has to
+floor from `1.31` to `1.34` in a chart minor, which `UPGRADING.md` has to
 say and the variable description has to carry.
 
 **Verification-required.** A provider major, the Terraform CLI floor,
@@ -92,7 +92,7 @@ instead of a published version; see each script's header and
 Needs, at
 minimum: the upstream release's own upgrade guide read in full, a plan-time
 diff against every affected resource, an updated `README.md` Compatibility
-entry with an upgrade note, and a CHANGELOG entry. A resource-type rename this
+entry with an upgrade note, and an `UPGRADING.md` note. A resource-type rename this
 provider bump exposes (e.g. an unversioned-to-`_v1` Kubernetes resource) is
 **not** bumped reflexively: check first whether the provider supports a
 `moved` block across that specific rename (it does not, as of Kubernetes

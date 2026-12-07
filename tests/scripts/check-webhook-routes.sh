@@ -83,7 +83,7 @@ CONSTANTS_PATH="packages/core/src/utils/hitl-callback-reference.ts"
 # longer registers a route they cover. The list is a public output and callers
 # can pin an older n8n through n8n_image_tag, so when n8n drops a route,
 # removing its entry can break their routing. Decide per entry: remove it
-# (a change to a public output, with a CHANGELOG note), or keep it and name it
+# (a change to a public output, with an UPGRADING.md note), or keep it and name it
 # here. One entry per line inside the quotes, each with a comment above the
 # assignment saying why it stays and from which n8n version it is unused.
 RETAINED_PREFIXES_DEFAULT=""

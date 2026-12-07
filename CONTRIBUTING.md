@@ -71,6 +71,14 @@ Scope is optional but useful (e.g. `feat(database): add Aurora
 Multi-AZ option`). Use the imperative mood ("add", not "added" or
 "adds").
 
+PRs are squash-merged, and the PR title becomes the commit title.
+[release-please](https://github.com/googleapis/release-please) builds
+`CHANGELOG.md` and the next version from those titles, so write the title
+as the changelog line you want users to read. Mark a breaking change with
+`!` after the type (`feat!: ...`). Don't edit `CHANGELOG.md` yourself. If
+callers need to do something when they upgrade, describe it in
+[`UPGRADING.md`](./UPGRADING.md) in the same PR.
+
 ## Pull requests
 
 - Open PRs against `main`. Don't push directly to `main`; it's
