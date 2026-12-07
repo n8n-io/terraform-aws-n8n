@@ -37,7 +37,7 @@ waiting for a user to report a version nobody re-checked.
 
 **Patch-safe.** A newer patch/minor release with no known breaking change and
 no plan-time diff for existing deployments. Bump in the same PR as any other
-change, or standalone as its own `chore` or `fix` PR. No re-verification
+change, or standalone as its own `fix` PR. No re-verification
 beyond the normal `terraform test`/`tflint`/`checkov` loop.
 
 **Minor-required.** Moves a default that changes what `terraform apply`

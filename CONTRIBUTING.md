@@ -74,8 +74,9 @@ Multi-AZ option`). Use the imperative mood ("add", not "added" or
 PRs are squash-merged, and
 [release-please](https://github.com/googleapis/release-please) builds
 `CHANGELOG.md` from the PR titles, so write the title as the changelog line
-you want users to read. Mark a breaking change with `!` (`feat!: ...`).
-Don't edit `CHANGELOG.md` in your PR; custom release notes are added on the
+you want users to read. Only `feat`, `fix`, `perf`, `revert`, `docs` and
+`refactor` titles appear in it and lead to a release. Mark a breaking change
+with `!` (`feat!: ...`). Don't edit `CHANGELOG.md` in your PR; custom release notes are added on the
 release PR (see [`AGENTS.md`](./AGENTS.md#releases)).
 
 ## Pull requests
