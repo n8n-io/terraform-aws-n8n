@@ -31,7 +31,7 @@ provider-version bumps, etc.).
 - [ ] `tflint --format compact` is clean at any directory I touched.
 - [ ] If I added or renamed an input/output, I ran `terraform-docs markdown table --output-file README.md --output-mode inject .` and committed the refreshed README.
 - [ ] If I added a non-trivial new behavior, I added a plan-time assertion in the relevant `.tftest.hcl` file.
-- [ ] If this is a minor-only change, I updated `CHANGELOG.md` under `[Unreleased]` with an upgrade note.
+- [ ] If this is a minor-only change, the PR title is marked breaking (`feat!:`) and the summary says what callers need to do.
 - [ ] Conventional Commits style on the commit subject (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, …).
 
 ## Notes for the reviewer

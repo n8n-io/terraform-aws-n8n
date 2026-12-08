@@ -1,0 +1,47 @@
+# Runs release-please, which keeps a release PR open with the next version and
+# its CHANGELOG.md entry. Merging the PR tags the release, and the Terraform
+# Registry picks up the tag.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Skip on forks.
+    if: github.repository == 'n8n-io/terraform-aws-n8n'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      # Step `if` conditions can't read `secrets`, so only whether they're set
+      # is mapped here. The key itself goes to the mint step alone.
+      HAS_RELEASE_APP: ${{ secrets.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+    steps:
+      # PRs opened with GITHUB_TOKEN don't trigger CI, so the release PR is
+      # opened as the App when both its secrets are set.
+      - name: Mint bot token
+        id: app-token
+        if: env.HAS_RELEASE_APP == 'true'
+        # SHA pinned because it's handed a private key.
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Run Release Please
+        # SHA pinned because it can write tags and releases.
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          target-branch: ${{ github.ref_name }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
