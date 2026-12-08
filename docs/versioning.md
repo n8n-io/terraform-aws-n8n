@@ -110,7 +110,8 @@ support.
 request moving `n8n_chart_version` to the newest chart in the same major. It
 never crosses a major or merges on its own, so each bump is reviewed before it
 lands. It writes no CHANGELOG entry, as release-please generates one from the
-pull request title.
+pull request title. Each bump is titled `feat`, so every merged bump cuts a
+minor release.
 
 ## Chart 1.12.0 upgrade requirements
 
@@ -125,7 +126,8 @@ Rendering tests cover fallback and explicit image tags, custom repositories,
 and worker-only task runners in queue mode. The capacity model removes main
 runner requests for upstream `1.12.0`, `1.13.0`, `1.14.0`, `1.15.0` and `1.16.0`, ignoring build metadata
 but not prerelease suffixes. That exception was later removed, as chart 2.x
-never puts runners on main in queue mode. Worker pools still require
+never puts runners on main in queue mode, so custom and preview charts are now
+counted the same way as the default. Worker pools still require
 their separate preview or verified custom chart.
 
 ## Chart 1.13.0 upgrade requirements
