@@ -22,19 +22,19 @@ jobs:
       contents: write
       pull-requests: write
     env:
-      # Step `if` conditions can't read `secrets`, so they're mapped here.
-      RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      # Step `if` conditions can't read `secrets`, so only whether they're set
+      # is mapped here. The key itself goes to the mint step alone.
+      HAS_RELEASE_APP: ${{ secrets.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
     steps:
       # PRs opened with GITHUB_TOKEN don't trigger CI, so the release PR is
       # opened as the App when both its secrets are set.
       - name: Mint bot token
         id: app-token
-        if: env.RELEASE_APP_ID != '' && env.RELEASE_APP_PRIVATE_KEY != ''
+        if: env.HAS_RELEASE_APP == 'true'
         # SHA pinned because it's handed a private key.
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
       - name: Run Release Please
