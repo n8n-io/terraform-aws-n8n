@@ -785,8 +785,10 @@ Registry picks up the tag.
   release. `feat` bumps the minor version and the others the patch, and
   `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change.
 - **Custom release notes go on the release PR.** For upgrade steps or a
-  summary, edit its `CHANGELOG.md` entry just before merging. release-please
-  rebuilds the PR on every merge to `main`, which drops earlier edits.
+  summary, edit both its `CHANGELOG.md` entry and the notes in its PR body,
+  keeping the body's markers, just before merging. The GitHub release is
+  built from the PR body, not the file, and release-please rebuilds both on
+  every merge to `main`, which drops earlier edits.
 - **Don't edit `.release-please-manifest.json` by hand.** To force a version,
   add a `Release-As: X.Y.Z` footer to a commit.
 

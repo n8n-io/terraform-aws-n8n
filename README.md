@@ -125,7 +125,7 @@ bug-fix changes.
 | Across | What may change |
 | ------ | --------------- |
 | `0.MINOR.PATCH` → `0.MINOR.PATCH+1` | Bug fixes, new optional inputs, new outputs, new resources whose absence wouldn't affect existing callers. No removed or renamed inputs/outputs. No changed defaults that move infra. No changed resource addresses. |
-| `0.MINOR` → `0.MINOR+1` | Anything else, including removed inputs, renamed inputs, default changes that force resource replacement, refactored resource addresses, and bumped provider version floors. Each such change is called out in [`CHANGELOG.md`](./CHANGELOG.md) with an upgrade note. |
+| `0.MINOR` → `0.MINOR+1` | Anything else, including removed inputs, renamed inputs, default changes that force resource replacement, refactored resource addresses, and bumped provider version floors. Each such change is listed in [`CHANGELOG.md`](./CHANGELOG.md). |
 
 Pin with `version = "~> 0.6.0"` to auto-receive 0.6.x patches without
 accidentally crossing a 0.6 → 0.7 boundary. Note the three-component
@@ -134,7 +134,8 @@ two-component `~> 0.6` would resolve to `>= 0.6, < 1.0` and let you cross
 minor boundaries unintentionally. To upgrade across minor lines, retype
 the constraint (e.g. `version = "~> 0.7.0"`) and read the release notes.
 
-This contract goes away at 1.0.0 in favor of standard SemVer.
+This contract goes away at 1.0.0 in favor of standard SemVer. To upgrade
+from `0.6.x`, follow [`UPGRADING.md`](./UPGRADING.md).
 
 ### Compatibility
 

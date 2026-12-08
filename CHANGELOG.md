@@ -7,7 +7,8 @@ This file is automatically managed by
 
 Releases up to `0.6.0` were written by hand in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, with their
-upgrade notes inline.
+upgrade notes inline. To upgrade from `0.6.x`, see
+[`UPGRADING.md`](./UPGRADING.md).
 
 ## [0.6.0] - 2026-10-26
 
