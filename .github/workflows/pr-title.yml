@@ -16,7 +16,7 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          pattern='^(feat|fix|perf|revert|docs|refactor|chore|ci|test|build|style)(\([a-z0-9._/-]+\))?!?: [^ ]'
+          pattern='^(feat|fix|perf|revert|docs|refactor|chore|ci|test|build|style)(\([^()]+\))?!?: [^ ]'
           if [[ "$TITLE" =~ $pattern ]]; then
             echo "OK: $TITLE"
             exit 0
