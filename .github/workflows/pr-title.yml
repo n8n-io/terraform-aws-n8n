@@ -1,0 +1,25 @@
+# Checks the PR title is a conventional commit, since the squash-merge title
+# becomes the version bump and the CHANGELOG.md line (see AGENTS.md, Releases).
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|revert|docs|refactor|chore|ci|test|build|style)(\([a-z0-9._/-]+\))?!?: [^ ]'
+          if [[ "$TITLE" =~ $pattern ]]; then
+            echo "OK: $TITLE"
+            exit 0
+          fi
+          echo "::error::PR title must be a conventional commit, such as 'fix(redis): ...' or 'feat!: ...'. Got: $TITLE"
+          exit 1

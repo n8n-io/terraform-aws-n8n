@@ -214,7 +214,7 @@ expected by the Terraform Registry:
 | `tests/scripts/chart-values-diff.sh` | Diffs the pinned n8n chart's `values.yaml` against a candidate version via `helm show values` (`task chart-diff CANDIDATE=<version>`). Informational, never bumps a pin, not in CI. |
 | `tests/scripts/lib/tf-defaults.sh` | Shared `read_default` awk helper that reads a variable's string default out of `variables.tf`. Sourced by `check-version-drift.sh`, `check-helm-chart-coverage.sh`, `check-webhook-routes.sh` and `chart-values-diff.sh`; the one place that knows the format. |
 | `docs/`                           | Long-form supplementary docs (troubleshooting, post-deploy, cleanup, upgrades, Pod Identity, Helm chart coverage, Istio ingress routing, version currency policy). |
-| `.github/workflows/`              | `terraform-tests.yml`: fmt, validate, test, test-floor, chart, helm-render, chart-coverage, webhook-routes, drift-constraints, tflint, checkov, docs, markdownlint. `version-drift.yml`: weekly report-only pin drift, synced to a tracking issue. `release.yml`: release-please (see *Releases*). |
+| `.github/workflows/`              | `terraform-tests.yml`: fmt, validate, test, test-floor, chart, helm-render, chart-coverage, webhook-routes, drift-constraints, tflint, checkov, docs, markdownlint. `version-drift.yml`: weekly report-only pin drift, synced to a tracking issue. `release.yml`: release-please (see *Releases*). `pr-title.yml`: checks the PR title is a conventional commit. |
 | `.github/CODEOWNERS`              | Default reviewers for PRs.                                  |
 | `Taskfile.yml`                    | Optional convenience wrapper (`task ci`) around the local dev loop below; CI does not depend on it. |
 
@@ -783,7 +783,8 @@ Registry picks up the tag.
 - **The squash-merge title is the changelog line.** Only `feat`, `fix`,
   `perf`, `revert`, `docs` and `refactor` titles appear in it and lead to a
   release. `feat` bumps the minor version and the others the patch, and
-  `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change.
+  `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change. The `PR
+  title` workflow fails a title that isn't a conventional commit.
 - **Custom release notes go on the release PR.** For upgrade steps or a
   summary, edit both its `CHANGELOG.md` entry and the notes in its PR body,
   keeping the body's markers, just before merging. The GitHub release is
