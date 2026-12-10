@@ -105,7 +105,7 @@ module "n8n" {
 - At any value, a caller that bypasses the proxy can set its own
   `X-Forwarded-For`. That includes a pod that calls the n8n Services
   directly. Restrict the ALB to the proxy's egress addresses with
-  `alb_inbound_cidrs`.
+  `alb_inbound_cidrs` or `alb_inbound_prefix_list_ids`.
 - The ALB presents the ACM certificate for `n8n_domain`. If the proxy
   validates the origin against a private CA, pass a `certificate_arn` issued
   by that CA.

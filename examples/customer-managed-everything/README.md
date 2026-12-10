@@ -52,7 +52,7 @@ Replace the stand-ins one layer at a time. With each stand-in, also delete its `
 - **Cluster.** Delete the "Customer-managed EKS cluster (stand-in)" section of `main.tf`, the `customer_managed_node_*` variables, and the `kubernetes_version` variable with its argument in `module "n8n"`. Then:
   - Replace every remaining `aws_eks_cluster.customer_managed` reference with your cluster: its name in `module "n8n"`, `module "controllers"` and `dns.tf`, and its name, endpoint and CA certificate in `providers.tf`. A `data "aws_eks_cluster"` block gives you all three.
   - Replace `vpc_id`, `vpc_cidr_block`, `private_subnets` and `public_subnets` with your cluster's VPC. The plan fails if the cluster is in a different VPC.
-  - Set `create_eks = false` in `module "controllers"`, so it does not duplicate Pod Identity associations the cluster already has.
+  - Set `create_eks = false` in `module "controllers"`. If the cluster already runs the Load Balancer Controller or Cluster Autoscaler, also set `install_lbc` or `install_cluster_autoscaler` to `false`, or the module creates a second IAM role and Pod Identity association for it.
   - Check [what your cluster must provide](../customer-managed-cluster/README.md#what-your-cluster-must-provide).
 - **Database.** Delete the "Customer-managed RDS PostgreSQL (stand-in)" section and the `customer_managed_db_*` variables. Set `db_host` and `db_password`.
 - **Redis.** Delete the "Customer-managed Redis (stand-in)" section and the `customer_managed_redis_*` variables. Set `redis_host`, `redis_auth_token` and `redis_transit_encryption_enabled`. Check your Redis's `maxmemory-policy`, as described in [`customer-managed-redis`](../customer-managed-redis/README.md#use-your-own-redis).

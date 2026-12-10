@@ -43,7 +43,7 @@ To keep a secret out of state, create a Kubernetes Secret yourself and reference
 | External Redis AUTH token | `redis_auth_token_secret_ref` |
 | OTLP exporter headers | `n8n_otel_exporter_otlp_headers_secret_ref` |
 
-Every secret the module generates is in state: the RDS password (unless you set `db_password_write_only = true`), the Redis AUTH token (when the module creates Redis with AUTH on), and the task runner token (unless `create_kubernetes_resources = false`). See [Database](./database.md).
+Every secret the module generates is in state: the n8n encryption key (unless you set `n8n_encryption_key_secret_ref` or `create_kubernetes_resources = false`), the RDS password (unless you set `db_password_write_only = true`), the Redis AUTH token (when the module creates Redis with AUTH on), and the task runner token (unless `create_kubernetes_resources = false`). See [Database](./database.md).
 
 `n8n_otel_exporter_otlp_headers` and `n8n_log_streaming_destinations` are also written to ConfigMaps. Anyone who can read ConfigMaps in the n8n namespace can read them.
 

@@ -45,7 +45,7 @@ Do steps 1 to 3 together. `terraform validate` fails if any reference to the sta
 
 1. Delete the "Customer-managed EKS cluster (stand-in)" section from `main.tf`, the `customer_managed_node_*` variables, and the stand-in's two entries in the `depends_on` of `module "n8n"`.
 2. Delete the `customer_managed_cluster_name` output from `outputs.tf`.
-3. In `module "n8n"`, set your cluster's name. Replace `vpc_id`, `vpc_cidr_block`, `private_subnets` and `public_subnets` with your cluster's VPC, because the plan fails if the cluster is in a different VPC. Remove the `kubernetes_version` argument and its variable:
+3. In `module "n8n"`, set your cluster's name. Replace `vpc_id`, `vpc_cidr_block`, `private_subnets` and `public_subnets` with your cluster's VPC, because the plan fails if the cluster is in a different VPC. The subnets need the `kubernetes.io/cluster/<cluster name> = shared` tag, plus `kubernetes.io/role/elb` on public subnets and `kubernetes.io/role/internal-elb` on private ones, or the load balancer is never created. If nothing else uses `module "vpc"`, delete it and its `depends_on` entry. Remove the `kubernetes_version` argument and its variable:
 
    ```hcl
    create_eks                                   = false

@@ -21,7 +21,7 @@ provider-version bumps, etc.).
 -->
 
 - [ ] **Not breaking** — additive only (new optional input, new output, new resource that doesn't disturb existing state, bug fix, docs).
-- [ ] **Breaking** — changes existing defaults, renames or removes inputs, refactors resource addresses, or bumps provider version floors.
+- [ ] **Breaking** — changes a default in a way that replaces or resizes infrastructure, renames or removes an input or output, changes a resource address without a `moved` block, or raises a provider or Terraform floor.
 
 ## Checklist
 

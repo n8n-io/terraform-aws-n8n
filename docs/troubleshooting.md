@@ -199,7 +199,7 @@ See [Ingress](./ingress.md) and [`examples/split-ingress`](../examples/split-ing
 
 ### Symptom
 
-You set `alb_inbound_cidrs` or `alb_inbound_prefix_list_ids`, or `admin_allowed_cidr_blocks` in `examples/split-ingress` (which restricts only the internal admin ALB). The apply succeeds and the annotation is on the Ingress, but the ALB's security group still allows `0.0.0.0/0` or another range.
+You set `alb_inbound_cidrs` or `alb_inbound_prefix_list_ids`, or `admin_allowed_cidr_blocks` in `examples/split-ingress` (which restricts only the internal admin ALB; restrict the public webhook ALB with the `alb.ingress.kubernetes.io/inbound-cidrs` annotation on its Ingress in `ingress.tf`). The apply succeeds and the annotation is on the Ingress, but the ALB's security group still allows `0.0.0.0/0` or another range.
 
 ### Cause
 

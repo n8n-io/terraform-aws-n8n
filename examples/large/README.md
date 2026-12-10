@@ -92,7 +92,7 @@ If pods keep logging `Database is not ready!` after a configuration change:
 
 Before a load test, start from a clean state:
 
-1. Empty Redis with `redis-cli -h <redis-host> FLUSHALL` from a pod in the cluster. This deletes everything queued. Leftover queue state causes worker errors after a restart.
+1. Stop sending load and wait for the workers to finish. Then empty Redis with `redis-cli -h <redis-host> FLUSHALL` from a pod in the cluster. This deletes every key, including anything queued or running, so only do it on a test deployment. Leftover queue state causes worker errors after a restart.
 2. Restart the n8n and PgBouncer Deployments.
 3. Wait for Aurora's connection count to settle.
 

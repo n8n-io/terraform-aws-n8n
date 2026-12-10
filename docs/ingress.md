@@ -74,8 +74,8 @@ the ALB still answers everyone, or goes offline for every source.
   editor then loses its connection. Include `stickiness.enabled=true` if you
   set this key.
 - **`alb.ingress.kubernetes.io/load-balancer-attributes`**: overriding it
-  drops the module's `idle_timeout.timeout_seconds=300`. Include it if you
-  set this key.
+  drops the module's `idle_timeout.timeout_seconds=300`. The ALB then closes
+  connections that are idle for 60 seconds. Include it if you set this key.
 - **`alb.ingress.kubernetes.io/scheme` and the SSL policy annotation**: use
   `ingress_scheme` and `alb_ssl_policy` instead. If you set both, the
   annotation wins and the plan warns.

@@ -52,9 +52,11 @@ body:
       description: |
         The module follows semantic versioning. Additive changes (new
         optional input, new output, new resource that doesn't disturb
-        existing state) can ship in a minor or patch release. Anything that
-        changes a default that moves infra, renames or removes an input, or
-        shifts resource addresses needs a major release.
+        existing state) can ship in a minor or patch release. A change needs
+        a major release if it changes a default in a way that replaces or
+        resizes infrastructure, renames or removes an input or output,
+        changes a resource address without a `moved` block, or raises a
+        provider or Terraform version floor.
       options:
         - "Yes — additive only (could ship in a minor or patch release)"
         - "No — changes existing defaults or renames inputs (would need a major release)"
