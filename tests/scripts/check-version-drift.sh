@@ -55,7 +55,8 @@
 #     constraints, e.g. "~> 6.0", admit a wide range of latest releases by
 #     design). Only a constraint this evaluator cannot parse is reported as
 #     an explicit ERROR asking for a manual compare, never silently as OK.
-#   - CLI tools this repo's CI pins (GitHub releases)
+#   - CLI tools this repo's CI pins (GitHub releases, with GH_TOKEN sent to
+#     api.github.com when set; checkov from PyPI, where CI installs it from)
 #   - Helm charts: the four controller charts against their own chart
 #     repositories' index.yaml; the n8n chart against its own
 #     oci://ghcr.io/n8n-io/n8n-helm-chart registry's anonymous tag list (a
@@ -137,6 +138,35 @@ compare_pin() {
   fi
 }
 
+# $1: owner/repo. Prints the latest release's tag_name, or nothing on failure.
+# GH_TOKEN (the workflow's own per-run token in CI) is sent only to
+# api.github.com, never followed to another host (no -L), and passed to curl
+# on stdin so it never appears in argv. Unauthenticated runs still work, but
+# shared runners can hit GitHub's unauthenticated rate limit (#230). The HTTP
+# status goes to stderr on failure: stdout is the report, and the caller's
+# "upstream lookup failed" line alone cannot tell a 403 from a network error.
+github_latest_release() {
+  local repo="$1" out status
+  local url="https://api.github.com/repos/${repo}/releases/latest"
+  if [[ -n "${GH_TOKEN:-}" ]]; then
+    out="$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl -s --max-time 15 -K - -w '\n%{http_code}' "$url")" || out=""
+  else
+    out="$(curl -s --max-time 15 -w '\n%{http_code}' "$url")" || out=""
+  fi
+  status="${out##*$'\n'}"
+  if [[ "$status" != "200" ]]; then
+    echo "note: GitHub releases lookup for $repo returned HTTP ${status:-none}" >&2
+    return 0
+  fi
+  printf '%s' "${out%$'\n'*}" | jq -r '.tag_name // empty' 2>/dev/null
+}
+
+# $1: PyPI project name. CI installs checkov with pip, so PyPI is where its
+# pin really comes from, and it needs no token.
+pypi_latest_release() {
+  curl -sf --max-time 15 "https://pypi.org/pypi/$1/json" | jq -r '.info.version // empty' 2>/dev/null || true
+}
+
 read_provider_constraint() {
   # $1: provider name (as it appears after "source  = \"hashicorp/$1\"").
   awk -v name="$1" '
@@ -196,12 +226,16 @@ echo
 # check-helm-chart-coverage.sh follows for `mapfile`.
 while IFS='|' read -r tool repo env_name; do
   pinned="$(sed -n "s/^[[:space:]]*${env_name}:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$WORKFLOW" | head -1)"
-  latest="$(curl -sf --max-time 15 "https://api.github.com/repos/${repo}/releases/latest" | jq -r '.tag_name // empty')" || latest=""
+  if [[ "$repo" == pypi:* ]]; then
+    latest="$(pypi_latest_release "${repo#pypi:}")"
+  else
+    latest="$(github_latest_release "$repo")"
+  fi
   compare_pin "cli/$tool" "$pinned" "$latest"
 done <<'EOF'
 terraform|hashicorp/terraform|TF_VERSION
 tflint|terraform-linters/tflint|TFLINT_VERSION
-checkov|bridgecrewio/checkov|CHECKOV_VERSION
+checkov|pypi:checkov|CHECKOV_VERSION
 markdownlint|igorshubovych/markdownlint-cli|MARKDOWNLINT_VERSION
 EOF
 
@@ -227,7 +261,7 @@ helm_pins="$(awk '
     want = 0
   }
 ' "$WORKFLOW" | sort -u)"
-latest_helm="$(curl -sf --max-time 15 "https://api.github.com/repos/helm/helm/releases/latest" | jq -r '.tag_name // empty')" || latest_helm=""
+latest_helm="$(github_latest_release helm/helm)"
 if [[ "$(grep -c . <<<"$helm_pins")" -gt 1 ]]; then
   report_error "cli/helm: setup-helm steps pin different versions ($(tr '\n' ' ' <<<"$helm_pins" | sed 's/ $//')); align them before comparing against latest ${latest_helm:-unknown}"
 else
@@ -235,7 +269,7 @@ else
 fi
 
 pinned_tfdocs="$(sed -n 's/^[[:space:]]*TERRAFORM_DOCS_VERSION:[[:space:]]*\(v[0-9][^[:space:]]*\)/\1/p' "$WORKFLOW" | head -1)"
-latest_tfdocs="$(curl -sf --max-time 15 "https://api.github.com/repos/terraform-docs/terraform-docs/releases/latest" | jq -r '.tag_name // empty')" || latest_tfdocs=""
+latest_tfdocs="$(github_latest_release terraform-docs/terraform-docs)"
 compare_pin "cli/terraform-docs" "$pinned_tfdocs" "$latest_tfdocs"
 
 echo
@@ -382,7 +416,7 @@ else
   elif [[ "$pinned_allows" == "yes" ]]; then
     report_drift "$k8s_detail; ACTIONABLE: checkov $pinned_checkov's CKV_AWS_339 now allows $next_k8s, so the hold tracked in #158 is lifted"
   else
-    latest_checkov="$(curl -sf --max-time 15 "https://api.github.com/repos/bridgecrewio/checkov/releases/latest" | jq -r '.tag_name // empty' 2>/dev/null)" || latest_checkov=""
+    latest_checkov="$(pypi_latest_release checkov)"
     if [[ -n "$latest_checkov" && "$latest_checkov" != "$pinned_checkov" && "$(ckv_allows "$latest_checkov" "$next_k8s")" == "yes" ]]; then
       report_drift "$k8s_detail; ACTIONABLE: checkov $latest_checkov's CKV_AWS_339 allows $next_k8s. Bump CHECKOV_VERSION from $pinned_checkov to lift the hold tracked in #158"
     else
