@@ -1,6 +1,6 @@
 # terraform-aws-n8n
 
-Terraform module that deploys [n8n](https://n8n.io) on AWS, in queue mode on Amazon EKS.
+Terraform module that deploys [n8n](https://n8n.io) on AWS.
 
 One `terraform apply` creates the EKS cluster, RDS PostgreSQL, ElastiCache Redis, an S3 bucket, a load balancer with a TLS certificate, and n8n itself, installed from the official [n8n Helm chart](https://github.com/n8n-io/n8n-hosting/tree/main/charts/n8n).
 
