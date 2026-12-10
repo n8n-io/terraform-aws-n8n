@@ -30,7 +30,7 @@
 # curated and where a new finding here fails CI. And
 # tests/defaults.tftest.hcl ("redis_exporter_pod_spec_is_hardened_by_hand")
 # pins the hardening itself, so a dropped field fails even if the scan
-# ever stops reaching this resource. See AGENTS.md, "Known gap" under Static
+# ever stops reaching this resource. See docs/contributing-testing.md, "checkov" under
 # analysis.
 
 locals {
@@ -44,7 +44,7 @@ locals {
   # the default pass with its variables unresolved, and reported three image
   # findings against a resource no default configuration creates. It resolves
   # this form, so the opt-in pass in tests/scripts/check-checkov.sh stays the
-  # one place the exporter is scanned (see AGENTS.md, "Known gap").
+  # one place the exporter is scanned (see docs/contributing-testing.md, "checkov").
   #
   # Other default-off resources in this module use `a && b ? 1 : 0` and are
   # scanned in the default pass too (kubernetes_secret_v1.n8n_ca_bundle, the

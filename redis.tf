@@ -102,8 +102,7 @@ resource "aws_security_group" "redis" {
 # var.redis_maxmemory_policy to "noeviction": a full Redis instead rejects the
 # write with an OOM error instead. That is visible, not harmless: n8n's cache
 # shares this Redis in queue mode, and Bull lock renewals fail too. See
-# var.redis_maxmemory_policy's description in variables.tf and README ->
-# "Redis eviction policy".
+# var.redis_maxmemory_policy's description in variables.tf and docs/redis.md.
 #
 # Family is the hardcoded "redis7" literal, matching both resources'
 # hardcoded engine_version = "7.1" below: there is no engine/version input to
@@ -140,7 +139,7 @@ resource "aws_security_group" "redis" {
 # The reverse is not symmetric. parameter_group_name is Optional+Computed, so
 # a module version without this resource plans no change on the cache and the
 # cache stays attached, while the same apply tries to delete this group and
-# AWS rejects that. README -> "Redis eviction policy" has the rollback steps.
+# AWS rejects that.
 resource "aws_elasticache_parameter_group" "n8n" {
   count = var.create_elasticache ? 1 : 0
 
@@ -218,8 +217,8 @@ resource "random_password" "redis_auth_token" {
 # therefore keeps the cluster resource it has always used, and only callers who
 # opt into one of the three features take the replacement. `moved` cannot
 # bridge resource types, and the queue goes with the node, so the flip is a
-# maintenance-window operation rather than a rolling change. See README →
-# "Redis high availability".
+# maintenance-window operation rather than a rolling change. See
+# docs/redis.md.
 #
 # Consumers read local.redis_host rather than picking a resource, so the paths
 # cannot drift apart. Both pin engine 7.1 and listen on 6379, so the only thing
@@ -299,8 +298,7 @@ resource "aws_elasticache_cluster" "n8n" {
 # QUEUE_BULL_REDIS_TIMEOUT_THRESHOLD; raising that to 30s was tried here and
 # still fell short of this failover. A larger budget can ride one out, and
 # wiring the threshold up is the follow-up in PR #77, so n8n's default is
-# left alone here. See README ->
-# "What this actually buys you, measured".
+# left alone here. See docs/redis.md.
 resource "aws_elasticache_replication_group" "n8n" {
   # checkov:skip=CKV2_AWS_50:Automatic failover and Multi-AZ are wired to var.redis_high_availability_enabled below, so this check passes for the caller who asks for high availability and fails only on the TLS-only shape, where it is describing the design rather than a defect. This one resource is selected by EITHER redis_high_availability_enabled OR redis_transit_encryption_enabled, and the two are deliberately independent: enabling transit encryption must not also add a second node and double the Redis bill. See the comment above this resource for the three reachable shapes. A caller who wants the failover this check asks for sets redis_high_availability_enabled = true, which is exactly what the input is for.
   # checkov:skip=CKV_AWS_30:Transit encryption is wired to var.redis_transit_encryption_enabled below (transit_encryption_enabled = local.redis_managed_tls_active), so this check passes for the caller who asks for it and fails only on the HA-only and CMK-only shapes, same "describing the design rather than a defect" reasoning as CKV2_AWS_50 above: a caller who wants transit encryption sets redis_transit_encryption_enabled = true, which is exactly what the input is for. On this module's own all-defaults path this resource does not even exist (count above), so the finding only ever describes a shape someone deliberately opted into.
@@ -365,8 +363,7 @@ resource "aws_elasticache_replication_group" "n8n" {
   # other direction: AWS refuses to turn transit encryption on for a group that
   # already exists unless it passes through "preferred" first, and "preferred"
   # accepts TLS and plaintext simultaneously, which is what makes the pods'
-  # cutover survivable. See README -> "Adding TLS to an existing replication
-  # group".
+  # cutover survivable. See docs/redis-tls.md.
   transit_encryption_mode = local.redis_transit_encryption_mode
 
   # A plain passthrough via locals.tf, which explains why `? true : null` is
@@ -515,7 +512,7 @@ check "redis_transit_encryption_mode_preferred_is_transitional" {
       "redis_transit_encryption_mode = \"preferred\" accepts plaintext AND TLS on the same endpoint, and ",
       "AWS refuses to put an AUTH token on a group in this mode, so Redis is currently reachable ",
       "unencrypted and unauthenticated from anywhere in the VPC. This is the intended middle step of the ",
-      "migration in README -> \"Adding TLS to an existing replication group\", not a resting place: once ",
+      "migration in docs/redis-tls.md, not a resting place: once ",
       "every pod has rolled onto TLS, set the mode back to \"required\" to close the plaintext listener ",
       "and let the AUTH token land.",
     ])
@@ -537,8 +534,8 @@ check "redis_transit_encryption_mode_requires_transit_encryption" {
     error_message = join("", [
       "redis_transit_encryption_mode is set while redis_transit_encryption_enabled = false, so it is ",
       "ignored and Redis stays plaintext. The mode selects which clients an ENCRYPTED endpoint ",
-      "accepts; it does not turn encryption on. If you are staging the migration described in README ",
-      "-> \"Adding TLS to an existing replication group\", set redis_transit_encryption_enabled = true ",
+      "accepts; it does not turn encryption on. If you are staging the migration described in docs/redis-tls.md ",
+      "(\"Add TLS to an existing replication group\"), set redis_transit_encryption_enabled = true ",
       "in the same apply that sets the mode to \"preferred\".",
     ])
   }

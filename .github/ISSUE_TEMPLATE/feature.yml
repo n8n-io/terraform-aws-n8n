@@ -11,7 +11,7 @@ body:
         - Check existing issues to see if this has already been requested.
         - Check [`ROADMAP.md`](../../ROADMAP.md) — your idea may already be
           on the candidate list.
-        - Skim [`README.md → Out of scope`](../../README.md#out-of-scope)
+        - Skim [`README.md → What the module doesn't do`](../../README.md#what-the-module-doesnt-do)
           — some categories are intentionally not in scope at this stage.
 
   - type: textarea
@@ -50,14 +50,16 @@ body:
     attributes:
       label: Would this be a backwards-compatible change?
       description: |
-        See [`README.md → Stability & versioning`](../../README.md#stability--versioning).
-        Additive changes (new optional input, new output, new resource
-        that doesn't disturb existing state) can ship in a patch. Anything
-        that changes a default that moves infra, renames an input, or
-        shifts resource addresses needs a minor release.
+        The module follows semantic versioning. Additive changes (new
+        optional input, new output, new resource that doesn't disturb
+        existing state) can ship in a minor or patch release. A change needs
+        a major release if it changes a default in a way that replaces or
+        resizes infrastructure, renames or removes an input or output,
+        changes a resource address without a `moved` block, or raises a
+        provider or Terraform version floor.
       options:
-        - "Yes — additive only (could ship as a patch)"
-        - "No — changes existing defaults or renames inputs (would need a minor release)"
+        - "Yes — additive only (could ship in a minor or patch release)"
+        - "No — changes existing defaults or renames inputs (would need a major release)"
         - "Not sure"
     validations:
       required: true

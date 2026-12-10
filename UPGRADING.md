@@ -1,9 +1,13 @@
 # Upgrading the module
 
-What to change when you upgrade from `0.6.x`. The
-[changelog](./CHANGELOG.md) lists every release.
+What to change when you upgrade to a new major version. Each major version
+has a section. The [changelog](./CHANGELOG.md) lists every release.
 
-## Upgrading from 0.6.x
+## Upgrading to 1.0 from 0.6.x
+
+On a release older than `0.6.x`, upgrade to `0.6.0` first. Its
+[README](https://github.com/n8n-io/terraform-aws-n8n/blob/0.6.0/README.md)
+and [changelog](./CHANGELOG.md) have the steps.
 
 This release moves to n8n Helm chart `2.0.0` and, with `n8n_image_tag`
 unset, from n8n 2.x to n8n 3.x. Read

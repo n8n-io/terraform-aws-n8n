@@ -25,7 +25,7 @@ output "namespace" {
 # own name. This output exists only so this example is self-demonstrating.
 
 output "customer_managed_s3_bucket_name" {
-  description = "Name of the stand-in bucket this example creates, playing the part of a customer's existing S3 bucket. This is the value that fills module.n8n's existing_s3_bucket_name in this example; in a real deployment it would be your own bucket's name instead."
+  description = "Name of the stand-in bucket, passed to the module's existing_s3_bucket_name."
   value       = aws_s3_bucket.customer_managed.id
 }
 

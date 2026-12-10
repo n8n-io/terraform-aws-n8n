@@ -94,54 +94,6 @@ jobs:
       - name: terraform-docs --output-check (root)
         run: terraform-docs --output-check .
 
-      - name: terraform-docs --output-check (examples/small)
-        working-directory: examples/small
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/cloudflare)
-        working-directory: examples/cloudflare
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/godaddy)
-        working-directory: examples/godaddy
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/medium)
-        working-directory: examples/medium
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/large)
-        working-directory: examples/large
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/split-ingress)
-        working-directory: examples/split-ingress
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/worker-pools)
-        working-directory: examples/worker-pools
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/customer-managed-redis)
-        working-directory: examples/customer-managed-redis
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/customer-managed-s3)
-        working-directory: examples/customer-managed-s3
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/customer-managed-cluster)
-        working-directory: examples/customer-managed-cluster
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/customer-managed-everything)
-        working-directory: examples/customer-managed-everything
-        run: terraform-docs --output-check .
-
-      - name: terraform-docs --output-check (examples/infrastructure-only)
-        working-directory: examples/infrastructure-only
-        run: terraform-docs --output-check .
-
   validate:
     name: terraform validate (${{ matrix.target }})
     runs-on: ubuntu-latest

@@ -1,22 +1,21 @@
-# Destroy & cleanup guide
+# Destroy and cleanup
 
-This guide covers how to cleanly tear down the n8n infrastructure and troubleshoot common issues that may arise during `terraform destroy`.
+How to tear down a deployment, and what to do when `terraform destroy` gets
+stuck.
 
 ## Prerequisites
 
-Before destroying, back up the following from `terraform output`:
+Back up the secrets first:
 
 ```bash
 terraform output -raw n8n_encryption_key   # Save to a password manager
 terraform output -raw db_password           # Save to a password manager
 ```
 
-With `db_password_write_only = true`, the `db_password` output is `null`.
-Terraform does not store null outputs, so `terraform output -raw db_password`
-reports that the output is not found. Back up the RDS password from the
-source that feeds `db_password_wo` instead.
+With `db_password_write_only = true` there is no `db_password` output. Back
+up the password from the source that feeds `db_password_wo`.
 
-Set shell variables used throughout this guide:
+Set the shell variables this guide uses:
 
 ```bash
 CLUSTER=$(terraform output -raw cluster_name)
@@ -24,92 +23,109 @@ REGION=$(terraform output -raw aws_region)
 NS=$(terraform output -raw namespace)
 ```
 
+Delete the PersistentVolumeClaims of any workloads you deployed beside n8n.
+Their EBS volumes are otherwise left behind.
+
 ## Standard destroy
 
 ```bash
 terraform destroy
 ```
 
-The module's dependency graph ensures resources are destroyed in the correct order:
+Most destroys finish in 10 to 15 minutes. Terraform removes resources in this
+order:
 
-1. Ingress (LBC deletes the ALB while the controller is still running)
-2. 60-second pause for ALB ENI/SG release
-3. n8n Helm release
-4. Namespace
-5. KEDA, LBC, Cluster Autoscaler, Metrics Server
-6. EKS node group and cluster
-7. RDS, ElastiCache, S3
-8. IAM roles and policies
+1. Ingress, which deletes the ALB
+2. n8n Helm release
+3. Namespace, if the module created it (`create_namespace = true`, the default)
+4. KEDA, AWS Load Balancer Controller, Cluster Autoscaler, metrics-server
+5. EKS node group and cluster
+6. RDS, ElastiCache, S3
+7. IAM roles and policies
 
-Most destroys complete in 10–15 minutes without intervention.
-
-With `create_kubernetes_resources = false` this order does not apply. The
-module manages nothing inside the cluster, so steps 1 to 5 are yours to do
-before `terraform destroy`. See
+With `create_kubernetes_resources = false`, the module manages nothing inside
+the cluster. Remove the Ingress, n8n and the controllers yourself before
+`terraform destroy`. See
 [Infrastructure-only mode](./infrastructure-only.md#teardown).
 
 ## When deletion protection or data retention is enabled
 
-If you have flipped the module's teardown-friendly defaults, `terraform destroy`
-stops at the protections you asked for. All of them take effect from the value
-in Terraform state, not from the configuration on disk, so after changing any
-of them run `terraform apply` before `terraform destroy`: a
-`db_skip_final_snapshot = false` (with its `db_final_snapshot_identifier`)
-that was never applied produces no snapshot.
+If you turned on the [production data protections](./database.md#protect-data-from-deletion),
+`terraform destroy` stops at them.
 
-- `db_deletion_protection = true`: destroy fails on `aws_db_instance.n8n` with
-  `InvalidParameterCombination: Cannot delete protected DB Instance`. The
-  database and its data are untouched, but everything that depends on it is
-  already gone by then: Terraform destroys dependents first, so the n8n Helm
-  release, the Ingress (and its ALB), the webhook HPA and the Route 53 alias
-  record are deleted before the RDS delete is attempted. Treat this as an
-  outage, not a no-op. To proceed, set `db_deletion_protection = false` and
-  run `terraform apply` first (that apply also recreates the application
-  layer, or use `-target='module.n8n.aws_db_instance.n8n[0]'` to flip only the
-  flag). If `db_skip_final_snapshot = false`, the apply also records the
-  snapshot settings in state; AWS creates the snapshot itself during the
-  deletion.
-- `db_skip_final_snapshot = false`: `db_final_snapshot_identifier` must be set
-  and unique in the account and region. If a snapshot with that identifier
-  already exists, destroy fails with `DBSnapshotAlreadyExists`.
-- `s3_force_destroy = false`: destroy fails with `BucketNotEmpty` if the bucket
-  holds any objects. Empty the bucket (and any noncurrent versions, if
-  versioning is enabled) before re-running destroy.
+These settings take effect from Terraform state. After changing any of them,
+run `terraform apply` before `terraform destroy`.
+
+- **`db_deletion_protection = true`:** destroy fails on the database with
+  `Cannot delete protected DB Instance`. The database is untouched, but
+  Terraform has already deleted the n8n release, the Ingress and its ALB, and
+  the Route 53 record by then, so n8n is down. To continue, set
+  `db_deletion_protection = false` and apply. A full apply also recreates
+  n8n. To change only the flag, add
+  `-target='module.n8n.aws_db_instance.n8n[0]'`.
+- **`db_skip_final_snapshot = false`:** `db_final_snapshot_identifier` must
+  be set and unique in the account and region. If a snapshot with that name
+  exists, destroy fails with `DBSnapshotAlreadyExists`.
+- **`s3_force_destroy = false`:** destroy fails with `BucketNotEmpty`. Empty
+  the bucket, including noncurrent versions if versioning is on, and run
+  destroy again.
 
 ### Key survival checklist
 
-This applies only when the database has `db_storage_encrypted = true` (the
-default) and/or the S3 bucket has `s3_kms_encryption_enabled = true` (the
-default), and the relevant key is module-managed (`create_db_kms_key = true`
-or `create_s3_kms_key = true`, both also the default). A module-managed KMS
-key enters a 7-day `PendingDeletion` window on destroy and cannot decrypt
-data while in that state. If you already supply your own retained key via
-`db_kms_key_arn` / `s3_kms_key_arn` with the matching `create_*_kms_key =
-false`, or if encryption is off entirely, the key side is already covered:
-nothing the module deletes can lock you out of your data. Whether the data
-itself survives still depends on the teardown controls above
-(`db_skip_final_snapshot`, `db_delete_automated_backups`, `s3_force_destroy`).
+This applies when the module created the KMS key for the database or the
+bucket (`create_db_kms_key = true` or `create_s3_kms_key = true`, the
+defaults) and you need the data after the destroy. If you supply your own
+keys, skip it.
 
-Before destroying a production stack where recoverability matters:
+`terraform destroy` schedules the module's keys for deletion. Snapshots and
+objects encrypted with them, including the destroy-time final snapshot, are
+unreadable from that moment. Before you destroy:
 
-1. AWS does not let you change an existing RDS instance's storage encryption
-   key (`modify-db-instance` has no option for it). Take a manual snapshot
-   (`aws rds create-db-snapshot`), copy it with `aws rds copy-db-snapshot
-   --kms-key-id <retained-key-arn>`, and keep that copy: it is what you
-   restore from later, independent of the module's key. Do this before
-   destroying; the destroy-time final snapshot (when
-   `db_skip_final_snapshot = false`) still inherits the module-managed key
-   and is subject to the same `PendingDeletion` window, so it is not a
-   substitute for the independently keyed copy.
-2. Re-encrypt or copy every existing S3 object to a key you keep, then switch
-   the bucket to it: setting `create_s3_kms_key = false` with
-   `s3_kms_key_arn` only changes the default for objects written after the
-   change, not objects already in the bucket.
-3. Save the `n8n_encryption_key` output. Restoring the database without it
-   leaves workflows intact but every stored credential unreadable.
+1. Take a manual snapshot and copy it to a key you keep. Restore from the
+   copy later.
 
-See `README.md` → "Deletion protection and teardown" for the full retention
-model and the customer-managed-alternative.
+   ```bash
+   aws rds create-db-snapshot \
+     --db-instance-identifier "n8n-postgres-$CLUSTER" \
+     --db-snapshot-identifier <snapshot-name>
+   aws rds copy-db-snapshot \
+     --source-db-snapshot-identifier <snapshot-name> \
+     --target-db-snapshot-identifier <copy-name> \
+     --kms-key-id <retained-key-arn>
+   ```
+
+2. Copy or re-encrypt every S3 object to a key you keep. Setting
+   `create_s3_kms_key = false` with `s3_kms_key_arn` only affects objects
+   written after the change.
+3. Save the `n8n_encryption_key` output. Without it, a restored database
+   keeps its workflows but cannot decrypt stored credentials.
+
+## KMS keys after destroy
+
+The module's KMS keys (database, EKS, S3, and Redis when enabled) are
+scheduled for deletion with a 7-day window, the AWS minimum. During the
+window:
+
+- The key cannot decrypt data.
+- It costs about $0.23 per key.
+- You can apply the same configuration again. Each apply creates new keys
+  and aliases.
+
+To recover a key inside the window, cancel the deletion and enable the key:
+
+```bash
+aws kms cancel-key-deletion --key-id <key-id>
+aws kms enable-key --key-id <key-id>
+```
+
+Then import it into state at its address: `aws_kms_key.db[0]`,
+`aws_kms_key.eks[0]`, `aws_kms_key.s3[0]`, or `aws_kms_key.redis[0]`, under
+your module's address.
+
+Do not set `s3_kms_encryption_enabled = false` while objects in the bucket
+still use the module's key. The change schedules the key for deletion
+straight away, and only new objects use the new default. Re-encrypt existing
+objects first.
 
 ## Troubleshooting
 
@@ -117,9 +133,9 @@ model and the customer-managed-alternative.
 
 **Symptom:** `terraform destroy` stalls on `kubernetes_ingress_v1.n8n` for several minutes.
 
-**Cause:** The LBC validating webhook is rejecting Ingress mutations because LBC pods are unhealthy. The module sets `failurePolicy: Ignore` on the webhook, but if LBC was installed before this setting was applied, the old `Fail` policy may still be active.
+**Cause:** The AWS Load Balancer Controller (LBC) pods are unhealthy, and the controller's webhook rejects changes to the Ingress.
 
-**Fix:** Delete the webhook configurations manually:
+**Fix:** Delete the webhook configurations:
 
 ```bash
 kubectl delete validatingwebhookconfiguration aws-load-balancer-webhook
@@ -146,54 +162,44 @@ failed to delete targetGroup: ... ResourceInUse: Target group '...' is currently
 in use by a listener or a rule
 ```
 
-**Cause:** Not a finalizer bug, and not the webhook problem above. LBC tears an
-Ingress down in two steps: delete the ALB, then delete its target groups. ELBv2
-keeps reporting a target group as in use for **several minutes after the load
-balancer is already gone**, so the second step fails and LBC retries, holding the
-finalizer. Confirmed by checking that no ALB exists while a direct
-`aws elbv2 delete-target-group` still returns `ResourceInUse`. Observed taking
-roughly 9 minutes on a live teardown, and more likely when several stacks are
-destroyed against the same account at once.
+**Cause:** AWS can report a target group as in use for several minutes after
+its load balancer is deleted. LBC keeps retrying the delete and holds the
+finalizer until it succeeds. The Ingress has a 20 minute delete timeout, so
+this usually resolves without action.
 
-**Do not strip the finalizer first.** That is the fix for the webhook case above,
-but here it removes the only thing still trying to delete the target group, and
-leaves it orphaned. Check for orphans with:
+**Do not strip the finalizer.** That leaves the target group orphaned. Check
+for orphans with:
 
 ```bash
 aws elbv2 describe-target-groups \
   --query "TargetGroups[?length(LoadBalancerArns)==\`0\`].TargetGroupName" --output table
 ```
 
-**Fix:** Wait for ELBv2 to release it, then let LBC finish.
+**Fix:** Wait for AWS to release the target group, then let LBC finish.
 
 ```bash
-# 1. Poll until the target group can actually be deleted.
+# 1. Poll until the target group can be deleted.
 TG=<target-group-arn-from-the-LBC-error>
 until aws elbv2 delete-target-group --target-group-arn "$TG" 2>/dev/null; do
   aws elbv2 describe-target-groups --target-group-arns "$TG" >/dev/null 2>&1 || break
   sleep 30
 done
 
-# 2. LBC backs off exponentially after repeated failures, so restart it to force
-#    an immediate reconcile rather than waiting out the backoff.
+# 2. Restart LBC so it retries now.
 kubectl rollout restart deployment/aws-load-balancer-controller -n kube-system
 kubectl rollout status  deployment/aws-load-balancer-controller -n kube-system
 
-# 3. The finalizer clears within a minute; re-run the destroy, which resumes.
+# 3. The finalizer clears within a minute. Run the destroy again.
 terraform destroy
 ```
-
-The module and `examples/split-ingress` set a 20 minute `delete` timeout on their
-Ingress resources so this normally resolves without intervention. The steps above
-are for when it exceeds even that.
 
 ### Namespace stuck in Terminating
 
 **Symptom:** The namespace stays in `Terminating` state for more than 2 minutes.
 
-**Cause:** Orphaned custom resources (ScaledObjects, TargetGroupBindings) with finalizers from controllers that have already been uninstalled.
+**Cause:** Custom resources (ScaledObjects, TargetGroupBindings) still carry finalizers from controllers that are already uninstalled.
 
-**Fix:** Strip finalizers from all remaining resources in the namespace:
+**Fix:** Remove the finalizers from everything left in the namespace:
 
 ```bash
 kubectl api-resources --verbs=list --namespaced -o name | while read RESOURCE; do
@@ -212,9 +218,9 @@ done
 
 **Symptom:** Terraform fails to delete VPC resources (subnets, internet gateway, or the VPC itself) with a `DependencyViolation` error.
 
-**Cause:** Orphaned AWS resources — typically ENIs or security groups created by the LBC or EKS that were not cleaned up when the cluster was destroyed.
+**Cause:** Network interfaces or security groups created by LBC or EKS were left behind when the cluster was destroyed.
 
-**Fix — Delete orphaned ENIs:**
+**Fix:** Delete the orphaned network interfaces:
 
 ```bash
 VPC_ID="<your-vpc-id>"
@@ -233,7 +239,7 @@ aws ec2 describe-network-interfaces \
 done
 ```
 
-**Fix — Delete orphaned security groups:**
+Then delete the orphaned security groups:
 
 ```bash
 VPC_ID="<your-vpc-id>"
@@ -272,24 +278,17 @@ done
 
 ### VPC destroy sits on "Still destroying" for ~10 minutes
 
-**Symptom:** `terraform destroy` does not error. It reports
-`module.vpc.aws_vpc.this[0]: Still destroying... [10m0s elapsed]` and keeps
-going. A VPC normally deletes in seconds, so anything past a minute or two means
-something inside it is holding a reference.
+**Symptom:** `terraform destroy` does not fail. It keeps reporting
+`module.vpc.aws_vpc.this[0]: Still destroying...` for many minutes. A VPC
+normally deletes in seconds.
 
-**Cause:** The AWS Load Balancer Controller creates a shared backend security
-group, named `k8s-traffic-<cluster>-<hash>` and described as
-`[k8s] Shared Backend SecurityGroup for LoadBalancer`. It is created by the
-controller, not by Terraform, so it is not in state and `terraform destroy`
-never removes it. LBC normally deletes it once the last Ingress goes, but it can
-be left behind when the Ingress teardown does not complete cleanly, for example
-after the target-group wait above required manual recovery. The VPC then cannot
-be deleted while it exists, and the AWS API expresses that as a long retry
-rather than an immediate `DependencyViolation`.
+**Cause:** LBC creates a shared backend security group named
+`k8s-traffic-<cluster>-<hash>`. Terraform does not manage it. LBC normally
+deletes it with the last Ingress, but it can be left behind when the Ingress
+teardown did not finish cleanly. The VPC cannot be deleted while it exists.
 
-**Fix:** Find it by tag rather than by name. The tags identify the owning
-cluster exactly, which matters in a shared VPC where a name glob like `k8s-*`
-would also match another cluster's security groups.
+**Fix:** Find the security group by tag, which identifies the owning cluster
+in a shared VPC, and delete it:
 
 ```bash
 VPC_ID="<your-vpc-id>"
@@ -306,14 +305,13 @@ aws ec2 describe-security-groups \
 aws ec2 delete-security-group --region "$REGION" --group-id "<sg-id>"
 ```
 
-The in-flight `terraform destroy` picks this up on its next retry and finishes
-without needing to be restarted.
+The running `terraform destroy` picks this up on its next retry.
 
 ### Orphaned ALB blocks IGW/VPC deletion
 
-**Symptom:** The ALB created by the LBC was not cleaned up and blocks internet gateway or VPC deletion.
+**Symptom:** Deleting the internet gateway or the VPC fails, and the ALB still exists.
 
-**Cause:** The LBC was removed before it could process the Ingress deletion and clean up the ALB.
+**Cause:** LBC was removed before it deleted the ALB.
 
 **Fix:**
 
@@ -365,9 +363,9 @@ done
 
 **Symptom:** `terraform destroy` stalls on `aws_eks_node_group.n8n` for 30 minutes.
 
-**Cause:** EKS adds a `Terminate-LC-Hook` lifecycle hook to the node group's Auto Scaling Group with a 30-minute heartbeat timeout. If the EKS control plane is being destroyed concurrently (or is already gone), no handler responds and instances wait the full timeout.
+**Cause:** EKS adds a `Terminate-LC-Hook` lifecycle hook with a 30 minute timeout to the node group's Auto Scaling group. If the control plane is already gone, nothing answers the hook and each instance waits the full timeout.
 
-**Fix:** Delete the lifecycle hook manually:
+**Fix:** Delete the lifecycle hook:
 
 ```bash
 # Find the ASG name
@@ -400,7 +398,7 @@ done
 
 **Symptom:** EBS volumes tagged with the cluster name remain after destroy.
 
-**Cause:** PVCs that were not deleted before the node group was removed leave orphaned EBS volumes. The module ships a default `gp3` StorageClass (`storage.tf`), so stateful workloads deployed beside n8n create EBS volumes; delete their PVCs before running `terraform destroy`.
+**Cause:** PersistentVolumeClaims from workloads deployed beside n8n were not deleted before the node group was removed.
 
 **Fix:**
 
@@ -421,7 +419,7 @@ done
 
 ### Removing stuck resources from Terraform state
 
-If a resource was already deleted outside of Terraform (e.g. via the console) and Terraform cannot refresh it:
+If a resource was deleted outside Terraform and Terraform cannot refresh it, remove it from state:
 
 ```bash
 # List all resources in state
@@ -434,4 +432,4 @@ terraform state rm <resource_address>
 terraform state rm kubernetes_namespace.n8n[0]
 ```
 
-After removing the resource from state, re-run `terraform destroy` for the remaining resources.
+Then run `terraform destroy` again.

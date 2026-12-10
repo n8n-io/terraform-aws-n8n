@@ -26,7 +26,7 @@ n8n_license_key = "your-enterprise-license-key-here"
 # "Preview chart" GitHub Action to oci://ghcr.io/n8n-io/n8n-helm-chart, the
 # module's own default n8n_chart_repository (no override needed below), or a
 # preview build you package and push to a registry you control instead; see
-# README.md, "Getting a chart that renders pools". Once the feature is
+# README.md, "Get a chart that renders pools". Once the feature is
 # released on a numbered version, pin that instead.
 n8n_chart_version = "2.0.0-preview.workerpools.1"
 # n8n_chart_repository = "oci://123456789012.dkr.ecr.us-east-1.amazonaws.com/n8n-helm-chart"  # only if using the private-mirror fallback
@@ -64,8 +64,8 @@ n8n_image_tag = "3.4.1"
 # execution-data growth, so reach for this before resizing the database. It
 # needs n8n >= 2.27 and an
 # Enterprise license with the feat:executionDataS3 entitlement, and it does not
-# backfill: existing executions stay readable where they were written. Read the
-# execution data section of the root README first, including the durability
+# backfill: existing executions stay readable where they were written. Read
+# docs/execution-data-s3.md first, including the durability
 # trade-off (the bucket has no backups and no versioning) and the S3 lifecycle
 # constraint.
 # n8n_execution_data_storage_mode = "s3"

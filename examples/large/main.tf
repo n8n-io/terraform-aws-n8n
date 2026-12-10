@@ -97,8 +97,7 @@ module "n8n" {
   # volume, execution-data writes are usually the dominant write load on the
   # database, so "s3" is the first lever to reach for when Aurora is the
   # bottleneck. It reuses the bucket and Pod Identity role the module already
-  # creates for binary data, so nothing else changes. Read the execution data
-  # section of the root README first: it needs n8n >= 2.27 and an Enterprise
+  # creates for binary data, so nothing else changes. Read docs/execution-data-s3.md first: it needs n8n >= 2.27 and an Enterprise
   # license, it does not backfill, and it changes the durability posture of
   # execution history.
   n8n_execution_data_storage_mode = var.n8n_execution_data_storage_mode

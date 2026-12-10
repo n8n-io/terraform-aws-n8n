@@ -1,47 +1,67 @@
 # Shared responsibility
 
-This module creates and configures an opinionated slice of AWS
-infrastructure for n8n: EKS, an ALB Ingress, an RDS PostgreSQL instance,
-ElastiCache Redis, an S3 bucket, and the n8n Helm release. It does not, and
-is not intended to, run the whole platform for you. This page collects the
-ownership boundaries that are otherwise scattered across the README's "Out
-of scope" and "Support" sections, individual variable descriptions, and
-several other docs, into one table so a platform partner pricing a build on
-top of the module can find every gap in one place.
+The module creates the AWS infrastructure for n8n and installs n8n on it. It does not run the whole platform. This page lists what the module does and what stays with you.
 
-Read this alongside
-[`docs/customer-managed-infrastructure.md`](./customer-managed-infrastructure.md)
-and the README's [Customer-managed infrastructure](../README.md#customer-managed-infrastructure)
-table, which document the caller-managed *layers* (RDS, ElastiCache, EKS,
-S3, KMS keys, the EBS CSI driver, the cluster controllers, and the external
-worker fleet) this module can hand off entirely. The rows
-below cover responsibilities that exist regardless of which layer ownership
-mode is selected.
+To hand a whole layer to your own infrastructure, such as the database, Redis, the cluster or the bucket, see [Customer-managed infrastructure](./customer-managed-infrastructure.md). For a layer you bring, everything about it is yours.
 
-With `create_kubernetes_resources = false` the boundary moves further: the
-module makes no call to the Kubernetes API, so every row below that describes
-a Helm-installed controller, a Kubernetes Secret, the Ingress or the n8n
-release becomes the caller's. So do the Route 53 alias records that point at
-the load balancer: the module skips them in this mode. The module also
-generates no n8n encryption key and no task runner token there, so the
-statements below that it always generates them apply to the default path
-only. The EKS add-ons the module installs through the AWS API, such as the
-Pod Identity Agent on a cluster it creates and the EBS CSI driver while
-`create_ebs_csi = true`, stay with the module. On an existing cluster
-(`create_eks = false`) the module only checks that the Pod Identity Agent is
-installed, so providing it is the caller's job. See [Infrastructure-only mode](./infrastructure-only.md).
+| Area | The module | You |
+|---|---|---|
+| Cluster security | Creates the EKS cluster and node group. Encrypts Kubernetes Secrets with a KMS key by default. | Restrict the public API endpoint. Enable GuardDuty, Security Hub and Pod Security admission. Write any `NetworkPolicy` objects. |
+| Network and DNS | Uses your VPC and subnets. Creates the ALB Ingress. With `route53_zone_id`, issues the certificate and creates the alias record. | The VPC, NAT gateways, egress firewalling and VPC endpoints. DNS and the certificate when you pass `certificate_arn`. |
+| Secrets | Generates the database password, the n8n encryption key, the Redis AUTH token and the task runner token. | Secure the Terraform state backend. Keep secrets out of state with the `*_secret_ref` inputs. |
+| Backups | Enables RDS automated backups (7 days) and daily ElastiCache snapshots (1 day). | Back up the n8n encryption key. Restore drills, cross-region copies, S3 versioning, and backups of an external database or Redis. |
+| Upgrades | Applies the n8n chart and image versions you set. | Back up before an upgrade, and roll back the database if it fails. |
+| Monitoring | Exposes n8n's Prometheus metrics endpoint and an optional `redis_exporter`. Installs KEDA and metrics-server for autoscaling. | Prometheus, Grafana, log shipping, alarms and dashboards. |
+| Support | Maintained as open source by the n8n Enterprise Deployments team. | n8n's enterprise Support offering does not cover the module. Use GitHub issues. |
 
-| Area | What the module does | What the caller owns | Related input / doc |
-|---|---|---|---|
-| Cluster security add-ons and policy | With `create_eks = true` (the default), creates the EKS cluster and its node group, envelope-encrypts Kubernetes Secrets with a Customer Managed KMS key by default (`eks_secrets_encryption_enabled`), lets the caller restrict or disable the public API endpoint (`cluster_endpoint_public_access`, `cluster_endpoint_public_access_cidrs`, `cluster_endpoint_private_access`), and can turn on VPC CNI NetworkPolicy enforcement (`eks_network_policy_enabled`, off by default). With `create_eks = false`, it attaches to an existing cluster and manages none of these. | GuardDuty EKS Runtime Monitoring, Security Hub, and Pod Security admission policy are not enabled by the module and must be turned on separately (e.g. via `aws guardduty`/`aws securityhub`, or a `kubernetes_*` policy resource outside this module). The module creates no `NetworkPolicy` objects, even with enforcement on; writing them is the caller's job. Turning on enforcement activates every `NetworkPolicy` already in the cluster, not only policies for n8n, so audit policies in other namespaces first. On a module-created cluster, the public endpoint is reachable from `0.0.0.0/0` by default; narrow or close it with the inputs above. On an existing cluster (`create_eks = false`), node groups, Secrets encryption, and API endpoint exposure belong to the cluster owner, and so does NetworkPolicy enforcement. | `create_eks`, `eks_secrets_encryption_enabled`, `eks_network_policy_enabled`, `cluster_endpoint_public_access`, `cluster_endpoint_public_access_cidrs`, `cluster_endpoint_private_access`; [`docs/customer-managed-infrastructure.md`](./customer-managed-infrastructure.md) |
-| Network egress and DNS | Uses a caller-provided VPC and subnets (VPC creation is explicitly [out of scope](../README.md#out-of-scope)); when `create_ingress = true`, creates an ALB Ingress with a public or internal frontend; and when `route53_zone_id` is set, issues the ACM certificate and, if `create_ingress = true` as well, creates the Route 53 alias record(s) itself. | No NAT gateway, egress firewall, or VPC endpoint is created, outbound traffic from the cluster depends entirely on the VPC the caller brings. With a caller-supplied `certificate_arn` instead of `route53_zone_id`, DNS and certificate issuance are the caller's responsibility; see `examples/cloudflare/` and `examples/godaddy/` for that path. A caller bringing its own Ingress (`create_ingress = false`) with `route53_zone_id` set still gets the ACM certificate from the module but owns the alias record itself, since there is no module-managed ALB to point it at. DNS resolution for an externally supplied PostgreSQL or Redis endpoint (`create_database = false` / `create_elasticache = false`) is also the caller's. | `route53_zone_id`, `certificate_arn`; [`examples/small/`](../examples/small/), [`examples/cloudflare/`](../examples/cloudflare/), [`examples/godaddy/`](../examples/godaddy/) |
-| Secrets and Terraform state | Generates, as Terraform-managed values: the RDS admin password (`random_password.db_password`, always generated, but only used when `create_database = true`); the n8n encryption key when neither `n8n_encryption_key` nor `n8n_encryption_key_secret_ref` is set; the ElastiCache AUTH token when `create_elasticache = true`, `redis_transit_encryption_enabled = true`, and `redis_transit_encryption_mode = "required"`; and the task-runner token (neither the key nor the token with `create_kubernetes_resources = false`). | Every generated or caller-supplied value the module does not receive through a `*_secret_ref` lands in Terraform state: `random_password.db_password` (on every path, including `create_database = false`), `db_password` when `create_database = false` and `db_password_secret_ref` is unset, `n8n_encryption_key` unless `n8n_encryption_key_secret_ref` is set, `n8n_license_key` when neither `n8n_license_key_secret_ref` nor `n8n_license_cert_secret_ref` is set (neither of the two with `create_kubernetes_resources = false`, which rejects both literals), `random_password.task_runner_token` (module-generated on the default path, no secret-ref alternative; not generated with `create_kubernetes_resources = false`), `random_password.redis_auth_token` under the three conditions above, `redis_auth_token` when `create_elasticache = false` and `redis_auth_token_secret_ref` is unset, `n8n_otel_exporter_otlp_headers` when set with `n8n_otel_enabled = true`, and `n8n_log_streaming_destinations` when set with `n8n_log_streaming_managed_by_env = true` (both are rendered as literal values into the chart's env ConfigMaps, readable by anyone who can read ConfigMaps in the namespace; `n8n_otel_exporter_otlp_headers_secret_ref` keeps the OTLP headers out of state and the ConfigMaps). Securing the Terraform state backend (encryption at rest, restricted access) is the caller's responsibility in every mode. Route the license key (or an offline license certificate), encryption key, credentials-overwrite payload, external database password, and external Redis AUTH token through `n8n_license_key_secret_ref` (or `n8n_license_cert_secret_ref`), `n8n_encryption_key_secret_ref`, `n8n_credentials_overwrite_secret_ref`, `db_password_secret_ref` (external database path only, `create_database = false`), and `redis_auth_token_secret_ref` (external Redis path only, `create_elasticache = false`) to keep those specific values out of state. | [`docs/customer-managed-infrastructure.md`](./customer-managed-infrastructure.md); README [Secrets](../README.md#secrets) |
-| Backup and restore | With `create_database = true`, configures native RDS automated backups (`db_backup_retention_period`, module default 7 days, 0 disables backups) and optional restore from a snapshot (`db_snapshot_identifier`). With `create_elasticache = true`, configures daily ElastiCache snapshots (`redis_snapshot_retention_limit`, module default 1 day, 0 disables snapshots). | Restore drills, cross-region snapshot copy, Redis restore, S3 versioning policy, and backups for an external database or Redis are not provided. The module explicitly skips S3 bucket versioning (see the `CKV_AWS_21` exception in `s3.tf`) because n8n prunes execution data itself and versioning would only pile up noncurrent versions. The `n8n_encryption_key` output is a sensitive output stored in state and readable at any time (for example with `terraform output -raw n8n_encryption_key` when the root module re-exports it); it is null when `n8n_encryption_key_secret_ref` is set, and also with `create_kubernetes_resources = false`, where the module generates no key. Backing the key up outside Terraform state is the operator's job, because losing it makes every stored credential unreadable. In infrastructure-only mode the only copy is the Secret the operator created (`n8n-enterprise-secrets`, or the one `n8n_encryption_key_secret_ref` names), so back up that Secret's key instead. | `db_backup_retention_period`, `db_snapshot_identifier`, `redis_snapshot_retention_limit`; README [Out of scope](../README.md#out-of-scope) |
-| Upgrades and migration rollback | Supports bumping `n8n_image_tag` / `n8n_chart_version` on an existing deployment, with per-version upgrade notes. | Database migration rollback on a failed upgrade is not automatic. To roll back, stop n8n and either run `n8n db:revert` once per reversible migration, or restore the database backup taken before the upgrade (an RDS snapshot, or the external database's own backup). Some migrations are irreversible; check the release notes. | [`docs/upgrading-n8n.md`](./upgrading-n8n.md) |
-| Monitoring and alerting | Wires n8n's Prometheus metrics endpoint (`n8n_metrics_enabled`) and an optional `redis_exporter` (`redis_exporter_enabled`) when the caller configures them. | The module installs KEDA and metrics-server because they are load-bearing for autoscaling, but does not install Prometheus, Grafana, Loki, OpenSearch, Datadog Agent, or any log shipper, and creates no CloudWatch alarms or dashboards beyond the CloudWatch log groups it already manages for EKS and RDS. Scrape configuration and alerting are the caller's monitoring stack. | `n8n_metrics_enabled`, `redis_exporter_enabled`; README [Out of scope](../README.md#out-of-scope) |
-| Support boundary | Open source, maintained by the n8n Enterprise Deployments team. | n8n's enterprise Support offering does not cover this module. | README [Support](../README.md#support) |
+## Cluster security
 
-This page does not repeat the per-layer contract for caller-managed
-infrastructure. See the README's
-[Customer-managed infrastructure](../README.md#customer-managed-infrastructure)
-table for that.
+- The public API endpoint is open to `0.0.0.0/0` by default. Narrow or close it with `cluster_endpoint_public_access`, `cluster_endpoint_public_access_cidrs` and `cluster_endpoint_private_access`.
+- `eks_secrets_encryption_enabled` (default `true`) encrypts Kubernetes Secrets with a customer managed KMS key.
+- `eks_network_policy_enabled` (default `false`) turns on NetworkPolicy enforcement. The module creates no policies. Enforcement applies to every policy already in the cluster, so check other namespaces first. See [Networking](./networking.md).
+- With `create_eks = false`, the cluster owner manages all of this.
+
+## Network and DNS
+
+- The module creates no NAT gateway, egress firewall or VPC endpoint. Outbound traffic depends on the VPC you bring.
+- With `certificate_arn`, you issue the certificate and create the DNS record. See [`examples/cloudflare`](../examples/cloudflare/) and [`examples/godaddy`](../examples/godaddy/).
+- With `create_ingress = false` and `route53_zone_id`, the module still issues the certificate. You create the DNS record for your own load balancer.
+
+## Secrets and Terraform state
+
+Every secret the module generates or receives as a plain value is stored in Terraform state. Encrypt the state backend and restrict access to it.
+
+To keep a secret out of state, create a Kubernetes Secret yourself and reference it:
+
+| Secret | Input |
+|---|---|
+| License key | `n8n_license_key_secret_ref` |
+| Offline license certificate | `n8n_license_cert_secret_ref` |
+| n8n encryption key | `n8n_encryption_key_secret_ref` |
+| Credential overwrites | `n8n_credentials_overwrite_secret_ref` |
+| External database password | `db_password_secret_ref` |
+| External Redis AUTH token | `redis_auth_token_secret_ref` |
+| OTLP exporter headers | `n8n_otel_exporter_otlp_headers_secret_ref` |
+
+Every secret the module generates is in state: the n8n encryption key (unless you set `n8n_encryption_key_secret_ref` or `create_kubernetes_resources = false`), the RDS password (unless you set `db_password_write_only = true`), the Redis AUTH token (when the module creates Redis with AUTH on), and the task runner token (unless `create_kubernetes_resources = false`). See [Database](./database.md).
+
+`n8n_otel_exporter_otlp_headers` and `n8n_log_streaming_destinations` are also written to ConfigMaps. Anyone who can read ConfigMaps in the n8n namespace can read them.
+
+See [Secrets](./secrets.md).
+
+## Backups
+
+- `db_backup_retention_period` sets RDS backup retention. `0` disables backups. `db_snapshot_identifier` restores from a snapshot.
+- `redis_snapshot_retention_limit` sets ElastiCache snapshot retention. `0` disables snapshots.
+- The bucket is not versioned.
+- Copy the `n8n_encryption_key` output somewhere safe outside Terraform state. Without the key, stored credentials cannot be read. With `n8n_encryption_key_secret_ref` or `create_kubernetes_resources = false` the output is `null`; back up the key from your own Secret.
+
+See [Database](./database.md) for deletion protection.
+
+## Upgrades
+
+A failed upgrade does not roll back the database. See [Upgrading n8n](./upgrading-n8n.md#rolling-back).
+
+## Infrastructure-only mode
+
+With `create_kubernetes_resources = false`, the module makes no call to the Kubernetes API. Everything it would create through that API becomes yours: the controllers, the Secrets, the Ingress and the n8n release, plus the DNS records for the load balancer. The module still manages the EKS add-ons, which follow `create_eks` and `create_ebs_csi`. The module generates no encryption key and no task runner token. See [Infrastructure-only mode](./infrastructure-only.md).

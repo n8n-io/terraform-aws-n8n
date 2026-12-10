@@ -25,7 +25,7 @@ output "namespace" {
 # own name. This output exists only so this example is self-demonstrating.
 
 output "customer_managed_cluster_name" {
-  description = "Name of the stand-in EKS cluster this example creates, playing the part of a platform team's already-existing cluster. This is the value that fills module.n8n's existing_eks_cluster_name in this example; in a real deployment it would be your own cluster's name instead."
+  description = "Name of the stand-in EKS cluster, passed to the module's existing_eks_cluster_name."
   value       = aws_eks_cluster.customer_managed.name
 }
 

@@ -29,22 +29,22 @@ output "namespace" {
 # this example is self-demonstrating.
 
 output "customer_managed_cluster_name" {
-  description = "Name of the stand-in EKS cluster this example creates, playing the part of a platform team's already-existing cluster. This is the value that fills module.n8n's existing_eks_cluster_name in this example."
+  description = "Name of the stand-in EKS cluster, passed to the module's existing_eks_cluster_name."
   value       = aws_eks_cluster.customer_managed.name
 }
 
 output "customer_managed_rds_endpoint" {
-  description = "Address of the stand-in RDS instance this example creates, playing the part of a customer's already-existing database. This is the value that fills module.n8n's db_host in this example."
+  description = "Address of the stand-in RDS instance, passed to the module's db_host."
   value       = aws_db_instance.customer_managed.address
 }
 
 output "customer_managed_redis_endpoint" {
-  description = "Primary endpoint of the stand-in replication group this example creates, playing the part of a customer's existing Redis. This is the value that fills module.n8n's redis_host in this example."
+  description = "Primary endpoint of the stand-in replication group, passed to the module's redis_host."
   value       = aws_elasticache_replication_group.customer_managed.primary_endpoint_address
 }
 
 output "customer_managed_s3_bucket_name" {
-  description = "Name of the stand-in bucket this example creates, playing the part of a customer's existing S3 bucket. This is the value that fills module.n8n's existing_s3_bucket_name in this example."
+  description = "Name of the stand-in bucket, passed to the module's existing_s3_bucket_name."
   value       = aws_s3_bucket.customer_managed.id
 }
 

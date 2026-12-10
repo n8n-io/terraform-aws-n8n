@@ -1,10 +1,24 @@
-# Post-deployment setup
+# After you deploy
 
-After `terraform apply` completes, finish setup by activating your n8n Enterprise license.
+Do these steps after the first `terraform apply`.
+
+## Back up the encryption key
+
+n8n encrypts stored credentials with this key. If you lose it, those credentials cannot be recovered.
+
+```bash
+terraform output -raw n8n_encryption_key
+```
+
+Store the value outside Terraform state. Your root module must re-export the module's `n8n_encryption_key` output for this command to work.
+
+If you set `n8n_encryption_key_secret_ref` or `create_kubernetes_resources = false`, the output is `null`. Back up the key from your own Secret instead.
+
+When the module creates the database, back up `db_password` the same way. With `db_password_write_only = true` that output is `null`; back up the password from the source that supplies `db_password_wo`.
 
 ## Wait for the ALB
 
-The ALB is provisioned asynchronously after the Ingress resource is created. Allow ~5 minutes after apply for it to become reachable. Verify:
+The load balancer takes about 5 minutes to become reachable after the apply.
 
 ```bash
 terraform refresh
@@ -14,13 +28,13 @@ kubectl get ingress n8n-ingress -n n8n
 
 ## Point your domain at n8n
 
-**If you used `route53_zone_id`:** nothing to do — the alias A-record was created during apply. Verify propagation:
+**With `route53_zone_id`:** the module created the alias record. Check that it resolves:
 
 ```bash
 dig +short n8n.yourdomain.com
 ```
 
-**If you supplied your own `certificate_arn`:** add a CNAME at your DNS provider.
+**With your own `certificate_arn`:** add a CNAME at your DNS provider.
 
 | Type  | Name                      | Value                                                  | TTL |
 | ----- | ------------------------- | ------------------------------------------------------ | --- |
@@ -28,6 +42,12 @@ dig +short n8n.yourdomain.com
 
 ## Access n8n and activate your license
 
-Open `https://n8n.yourdomain.com` in your browser. Create your owner account, then select **Settings** > **License** and enter your activation key.
+Open `https://n8n.yourdomain.com` and create the owner account. Then select **Settings** > **License** and enter your activation key.
 
-If you deployed with `var.n8n_license_cert_secret_ref` instead of `var.n8n_license_key` (an air-gapped or egress-restricted cluster; see ["Offline license activation"](../README.md#offline-license-activation) in the root README), there is no key to paste in **Settings** > **License**: the certificate in your caller-managed Secret already activated the license as `N8N_LICENSE_CERT` at pod startup, without contacting n8n's license server to activate a key (see the README section for the auto-renewal caveat). Confirm activation from **Settings** > **License** instead of the key-entry flow, or with `kubectl -n <namespace> exec deploy/n8n-main -- n8n license:info`. Rotating the certificate means updating the caller-managed Secret's payload and restarting the `n8n-main`, `n8n-worker`, and `n8n-webhook-processor` deployments, and any `n8n-worker-<pool>` worker-pool deployments from `var.n8n_worker_pools`.
+If you deployed with `n8n_license_cert_secret_ref`, there is no key to enter. The certificate in your Secret activated the license when the pods started. Confirm it in **Settings** > **License**, or run:
+
+```bash
+kubectl -n <namespace> exec deploy/n8n-main -- n8n license:info
+```
+
+See [License](./license.md) for offline activation and certificate renewal.

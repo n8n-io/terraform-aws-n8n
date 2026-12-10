@@ -116,7 +116,7 @@ module "n8n" {
   # baseline, where sustained execution-data writes burn burst credits and the
   # volume fills. "s3" moves those payloads out of PostgreSQL entirely, reusing
   # the bucket and Pod Identity role the module already creates for binary data,
-  # so nothing else changes. Read the execution data section of the root README
+  # so nothing else changes. Read docs/execution-data-s3.md
   # first: it needs n8n >= 2.27 and an Enterprise license with that entitlement,
   # it does not backfill, and it changes the durability posture of execution
   # history.

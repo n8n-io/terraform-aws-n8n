@@ -182,7 +182,7 @@ moved {
 # that redis_high_availability_enabled or redis_transit_encryption_enabled
 # creates: `moved` cannot bridge two different resource types, so either switch
 # is a destroy and recreate no matter how it is written. See redis.tf and
-# README → "Redis high availability".
+# docs/redis.md.
 moved {
   from = aws_security_group.redis
   to   = aws_security_group.redis[0]

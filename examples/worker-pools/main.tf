@@ -150,7 +150,7 @@ module "n8n" {
   # ── Chart ───────────────────────────────────────────────────────────────────
   # Required by this example and optional everywhere else: the module default
   # chart predates queueMode.workerGroups and would render no pools. See the
-  # variable's comment and README.md, "Getting a chart that renders pools".
+  # variable's comment and README.md, "Get a chart that renders pools".
   n8n_chart_version               = var.n8n_chart_version
   n8n_chart_repository            = var.n8n_chart_repository
   n8n_worker_pools_chart_verified = var.n8n_worker_pools_chart_verified
@@ -170,8 +170,7 @@ module "n8n" {
   # node_max of 6 t3.xlarge only schedules about 21,720m, so it needs 8.
   #
   # The module warns at plan time when these fall out of step; see
-  # check "autoscaling_maxima_fit_node_group_capacity" in scaling.tf and
-  # README.md → "Sizing autoscaling against node capacity".
+  # check "autoscaling_maxima_fit_node_group_capacity" in scaling.tf.
   node_max = 8
 
   # ── Database connections ───────────────────────────────────────────────────
@@ -206,7 +205,7 @@ module "n8n" {
   # credits and the volume fills. "s3" moves those payloads out of PostgreSQL
   # entirely, reusing
   # the bucket and Pod Identity role the module already creates for binary data,
-  # so nothing else changes. Read the execution data section of the root README
+  # so nothing else changes. Read docs/execution-data-s3.md
   # first: it needs n8n >= 2.27 and an Enterprise license with that entitlement,
   # it does not backfill, and it changes the durability posture of execution
   # history.
