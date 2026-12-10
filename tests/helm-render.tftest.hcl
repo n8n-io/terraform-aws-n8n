@@ -259,6 +259,20 @@ run "observability_and_integrations" {
   }
 }
 
+# The literal destinations list renders N8N_LOG_STREAMING_DESTINATIONS as a JSON
+# string, a different value shape from the Secret reference above. The two
+# inputs are mutually exclusive, so it needs its own run.
+run "log_streaming_literal_destinations" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env = true
+    n8n_log_streaming_destinations = [
+      { type = "webhook", url = "https://hooks.example.com/n8n" },
+    ]
+  }
+}
+
 # Worker pools need a chart that renders queueMode.workerGroups. No published
 # chart does yet, so the script skips this run while the preview chart below is
 # missing from the registry (Early Alpha; see examples/worker-pools).
