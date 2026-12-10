@@ -10,7 +10,7 @@ A Terraform module that deploys n8n on AWS: EKS, RDS PostgreSQL, ElastiCache Red
 - `docs/`: user guides. Files named `contributing-*.md` and `versioning.md` are for contributors.
 - `tests/*.tftest.hcl`: plan-time tests with mocked providers. `tests/scripts/` and `scripts/`: CI checks.
 - `README.md`: the entry point. terraform-docs generates the block between `BEGIN_TF_DOCS` and `END_TF_DOCS`. Never edit it by hand.
-- `CHANGELOG.md`: written by release-please. `UPGRADING.md`: the upgrade guide from 0.6.x.
+- `CHANGELOG.md`: written by release-please. `UPGRADING.md`: the upgrade guide, one section per major version.
 
 ## Writing
 

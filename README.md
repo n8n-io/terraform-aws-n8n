@@ -132,7 +132,7 @@ The module follows [semantic versioning](https://semver.org). Module 1.x install
 version = "~> 1.0"
 ```
 
-To upgrade from 0.6.x, follow [UPGRADING.md](UPGRADING.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).
+To upgrade from 0.6.x, follow [UPGRADING.md](UPGRADING.md#upgrading-to-10-from-06x). Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 | Component | Version | Input |
 | --- | --- | --- |
