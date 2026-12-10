@@ -155,6 +155,8 @@ Before you apply:
 - **Match the endpoint's TLS.** Set `redis_transit_encryption_enabled = true`
   if it only accepts TLS. See
   [Redis TLS and AUTH](./redis-tls.md#use-tls-with-a-redis-you-already-run).
+- **Check its `maxmemory-policy`.** The module does not set it on a Redis it
+  does not create. Use `noeviction`. See [Eviction policy](#eviction-policy).
 - **Use the primary endpoint** of a replication group, not a node address, so
   the name follows the primary after a failover.
 - **Set `create_elasticache = false` as well as `redis_host`.**

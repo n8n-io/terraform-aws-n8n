@@ -73,7 +73,7 @@ These steps use `kubectl` and `helm`. Use the equivalent in your own tooling.
 
    Put your n8n license key in `$SECRETS_DIR/license-key` yourself, with no trailing newline and without passing it on a command line.
 
-   **Back up `$SECRETS_DIR/encryption-key` now**, to your password manager or secret store. n8n encrypts every stored credential with it. If you lose it, those credentials are unreadable.
+   **Back up `$SECRETS_DIR/encryption-key` now**, to your password manager or secret store. n8n encrypts every stored credential with it. If you lose it, those credentials are unreadable. In this mode Terraform never holds the key, so the `n8n_encryption_key` output is null and this file and the Secret are the only copies.
 
 4. Create the Secrets:
 

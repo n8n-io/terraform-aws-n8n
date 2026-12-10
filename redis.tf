@@ -139,7 +139,7 @@ resource "aws_security_group" "redis" {
 # The reverse is not symmetric. parameter_group_name is Optional+Computed, so
 # a module version without this resource plans no change on the cache and the
 # cache stays attached, while the same apply tries to delete this group and
-# AWS rejects that. See docs/redis.md.
+# AWS rejects that.
 resource "aws_elasticache_parameter_group" "n8n" {
   count = var.create_elasticache ? 1 : 0
 

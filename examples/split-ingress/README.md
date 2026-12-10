@@ -30,7 +30,7 @@ flowchart TB
 
 ## How it differs from small
 
-- `create_ingress = false`. The example defines two `kubernetes_ingress_v1` resources and two Route 53 alias records in `ingress.tf`.
+- `create_ingress = false`. The example defines two `kubernetes_ingress_v1` resources in `ingress.tf` and two Route 53 alias records in `dns.tf`.
 - One certificate covers both hostnames. The module issues it, because the example sets `n8n_additional_domains`.
 - `n8n_webhook_url` points at the public hostname, so the webhook URLs n8n shows in the editor work from the internet.
 

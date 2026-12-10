@@ -12,9 +12,9 @@ terraform output -raw n8n_encryption_key
 
 Store the value outside Terraform state. Your root module must re-export the module's `n8n_encryption_key` output for this command to work.
 
-If you set `n8n_encryption_key_secret_ref`, the output is `null`. Back up your own Secret instead.
+If you set `n8n_encryption_key_secret_ref` or `create_kubernetes_resources = false`, the output is `null`. Back up the key from your own Secret instead.
 
-When the module creates the database, back up `db_password` the same way.
+When the module creates the database, back up `db_password` the same way. With `db_password_write_only = true` that output is `null`; back up the password from the source that supplies `db_password_wo`.
 
 ## Wait for the ALB
 

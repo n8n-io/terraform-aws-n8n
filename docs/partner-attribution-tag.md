@@ -57,7 +57,7 @@ it created within a few minutes.
 - Secondary network interfaces that the VPC CNI attaches to nodes.
 - Route 53 validation and alias records, which cannot be tagged.
 - A VPC you created yourself. Tag it yourself if you want it included.
-- Instances and volumes of an EKS cluster you bring yourself
+- Node instances and their root volumes in an EKS cluster you bring yourself
   (`create_eks = false`).
 
 ## The node launch template

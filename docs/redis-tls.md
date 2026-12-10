@@ -182,8 +182,8 @@ KEDA the same TLS and AUTH settings as the workers, for the default workers
 and for every worker pool. The token is not written into the `ScaledObject`:
 KEDA reads it from the Secret the worker pods already use.
 
-If KEDA cannot reach Redis, nothing crashes. Workers stay at their current
-replica count, and a worker pool stays at its `min_replicas`.
+If KEDA cannot reach Redis, nothing crashes. The default workers and every
+worker pool stop scaling and keep their current replica count.
 
 Do not rely on `kubectl get hpa` here. The `TARGETS` column can show
 `<unknown>` for the worker autoscalers while scaling works. Check these

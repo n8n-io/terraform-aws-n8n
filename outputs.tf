@@ -1,7 +1,7 @@
 # ── App DNS ───────────────────────────────────────────────────────────────────
 
 output "certificate_arn" {
-  description = "ARN of the ACM certificate n8n is served with: the module-issued certificate (covering n8n_domain and n8n_additional_domains) when route53_zone_id is set, otherwise var.certificate_arn unchanged. With create_ingress = false, attach it to your own Ingress through alb.ingress.kubernetes.io/certificate-arn. Available only once validation completes."
+  description = "ARN of the ACM certificate n8n is served with: the module-issued certificate (covering n8n_domain and n8n_additional_domains) when route53_zone_id is set, otherwise var.certificate_arn unchanged. With create_ingress = false, attach it to your own Ingress through alb.ingress.kubernetes.io/certificate-arn. The module-issued certificate is available only once validation completes."
   value       = local.certificate_arn
 }
 
@@ -45,7 +45,7 @@ output "n8n_url" {
 # Both values are sensitive — retrieve them with terraform output -raw <name>
 
 output "n8n_encryption_key" {
-  description = "n8n encryption key. Back it up outside Terraform state: losing it makes all stored credentials unreadable. Pass it as var.n8n_encryption_key when restoring this database into a new stack. Null when n8n_encryption_key_secret_ref is set or create_kubernetes_resources = false; the key then lives only in the Secret you or the cluster operator manage."
+  description = "n8n encryption key. Back it up outside Terraform state: losing it makes all stored credentials unreadable. Pass it as var.n8n_encryption_key when restoring this database into a new stack. Null when n8n_encryption_key_secret_ref is set or create_kubernetes_resources = false: the module cannot read the key from the Secret you or the cluster operator manage, so back it up from there."
   value       = local.n8n_encryption_key
   sensitive   = true
 }

@@ -33,7 +33,7 @@ module "n8n" {
 
   ingress_annotations = {
     "alb.ingress.kubernetes.io/wafv2-acl-arn"            = aws_wafv2_web_acl.n8n.arn
-    "alb.ingress.kubernetes.io/load-balancer-attributes" = "access_logs.s3.enabled=true,access_logs.s3.bucket=my-alb-logs"
+    "alb.ingress.kubernetes.io/load-balancer-attributes" = "idle_timeout.timeout_seconds=300,access_logs.s3.enabled=true,access_logs.s3.bucket=my-alb-logs"
   }
 }
 ```
@@ -72,6 +72,9 @@ the ALB still answers everyone, or goes offline for every source.
 - **`alb.ingress.kubernetes.io/target-group-attributes`**: overriding it
   drops the session stickiness that pins a browser to one main pod. The
   editor then loses its connection. Include `stickiness.enabled=true` if you
+  set this key.
+- **`alb.ingress.kubernetes.io/load-balancer-attributes`**: overriding it
+  drops the module's `idle_timeout.timeout_seconds=300`. Include it if you
   set this key.
 - **`alb.ingress.kubernetes.io/scheme` and the SSL policy annotation**: use
   `ingress_scheme` and `alb_ssl_policy` instead. If you set both, the

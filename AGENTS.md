@@ -24,7 +24,7 @@ Most of what this repo ships is text that a user reads: the README, `docs/`, exa
 - **The README is an entry point.** A new feature gets a guide in `docs/` and one line under "Guides". It does not get a README section.
 - **Variable descriptions are reference text.** What the input does, its constraint, and the one consequence a user must know. Three sentences at most. Anything longer goes in a guide, and the description ends with `See docs/<page>.md.`
 - **Validation messages** say what is wrong and how to fix it.
-- **Upgrade steps** go in the release notes (see Releases), not in guides.
+- **Upgrade steps** go in the release notes (see Releases), not in guides. `UPGRADING.md` holds the steps for moving to a new major version.
 - **Comments** explain why in a line or two, scoped to the code beside them and not to the change that added them.
 - Write plain English for an international audience: short sentences, active voice, one instruction per sentence. Cut "note that", "worth knowing", "simply" and similar filler.
 
@@ -80,7 +80,7 @@ CI also runs the scripts in `tests/scripts/` and checkov. [docs/contributing-tes
 
 ## Changing a version
 
-Read [docs/versioning.md](docs/versioning.md) before you change any pinned version. `required_version` lives in fourteen places and must match `TF_FLOOR_VERSION` in CI. After changing `required_providers`, refresh the lock file in that directory.
+Read [docs/versioning.md](docs/versioning.md) before you change any pinned version. `required_version` lives in fourteen places and must match `TF_FLOOR_VERSION` in CI. After changing `required_providers`, [refresh the lock file](docs/contributing-testing.md#provider-lock-files) in that directory.
 
 ## Breaking changes
 

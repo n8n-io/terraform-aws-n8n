@@ -247,6 +247,9 @@ value does.
 - A value above `1` is only safe when the gateway accepts traffic from its
   load balancer alone. Otherwise a client that reaches the gateway directly
   can forge its IP.
+- At any value, a caller that bypasses the gateway can set its own
+  `X-Forwarded-For`. That includes a pod that calls the n8n Services
+  directly.
 - Mesh sidecars do not count.
 - Istio's `numTrustedProxies` counts only the proxies in front of Envoy. It
   is not the same number as `n8n_proxy_hops`.

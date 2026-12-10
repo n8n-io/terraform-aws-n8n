@@ -44,12 +44,13 @@ For critical issues with active exploitation, we move faster.
 ## Supported versions
 
 Only the latest release of the current major version receives security
-fixes. See [README.md → Versions](./README.md#versions).
+fixes. Older releases don't receive backports.
 
-| Version | Security fixes |
-| ------- | -------------- |
-| 1.x     | ✅ (current)   |
-| < 1.0   | ❌             |
+| Version    | Security fixes |
+| ---------- | -------------- |
+| Latest 1.x | ✅          |
+| Older 1.x  | ❌          |
+| < 1.0      | ❌          |
 
 ## Out of scope for this policy
 

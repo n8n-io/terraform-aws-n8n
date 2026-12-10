@@ -84,5 +84,7 @@ With `"s3"`, choose one:
   keys.
 - **An expiration well beyond n8n's own retention** (`n8n_pruning_max_age`,
   default 336 hours). n8n then deletes an execution before S3 reaches it. This
-  is not a guarantee: pruning is also limited by `n8n_pruning_max_count`, and a
-  stalled prune leaves executions in place for longer.
+  is not a guarantee: a stalled prune leaves executions in place for longer.
+  Do not use this option with `n8n_pruning_enabled = false`. n8n then never
+  deletes execution data, and the rule removes data that executions still
+  reference.

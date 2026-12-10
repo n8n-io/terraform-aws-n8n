@@ -16,8 +16,9 @@ module "n8n" {
 
 Main, worker and webhook processor pods then serve metrics at `/metrics` on
 port `5678`, the port n8n already listens on. The chart has no `ServiceMonitor`
-option, so configure the scrape yourself: add scrape annotations, or create a
-`ServiceMonitor` if you run the Prometheus Operator.
+option and the module has no input for annotations on the n8n pods, so
+configure the scrape in your monitoring stack. With the Prometheus Operator,
+create a `ServiceMonitor` or `PodMonitor`.
 
 ### Queue depth
 

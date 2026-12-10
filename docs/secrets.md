@@ -26,15 +26,15 @@ terraform output -raw db_password
 The encryption key cannot be reissued. If you lose it, every credential stored
 in n8n is unrecoverable.
 
-Two cases where the output is `null` and the backup is yours to arrange:
+Three cases where the output is `null` and the backup is yours to arrange:
 
 - With `n8n_encryption_key_secret_ref`, the key exists only in your Secret.
+- With `create_kubernetes_resources = false`, the module generates no
+  encryption key and no task runner token. The cluster operator creates those
+  Secrets and backs up the key from there. See
+  [Infrastructure-only mode](./infrastructure-only.md).
 - With `db_password_write_only = true`, back up the password from the source
   that supplies `db_password_wo`. See [Database](./database.md).
-
-With `create_kubernetes_resources = false`, the module generates no encryption
-key and no task runner token. The cluster operator creates those Secrets. See
-[Infrastructure-only mode](./infrastructure-only.md).
 
 For the license, see [License](./license.md).
 

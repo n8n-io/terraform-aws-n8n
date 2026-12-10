@@ -62,10 +62,9 @@ The module skips everything it would create through the Kubernetes API:
 - the webhook HorizontalPodAutoscaler, both PodDisruptionBudgets and the
   Ingress
 - the optional `redis_exporter`
-- the Route 53 alias records, because they point at the Ingress's load
-  balancer
 
-Every other AWS resource follows the input that already controls it:
+It also skips the Route 53 alias records, because they point at the Ingress's
+load balancer. Every other AWS resource follows the input that already controls it:
 
 | AWS resource | Controlled by |
 | --- | --- |
@@ -140,7 +139,7 @@ and [`modules/controllers/keda.tf`](../modules/controllers/keda.tf).
 - **Do not install a second EBS CSI driver.** The module installs it as an EKS
   add-on while `create_ebs_csi = true` (the default). With `false`, providing
   a driver is yours.
-- **Create a StorageClass if other workloads need volumes.** The module
+- **Create a default StorageClass if other workloads need volumes.** The module
   creates none in this mode. Use the provisioner `ebs.csi.aws.com`. n8n itself
   needs no volume.
 

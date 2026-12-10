@@ -62,7 +62,7 @@ What changes:
 1. In n8n 2.x, open **Settings > Migration Report** as an owner or admin. Fix everything marked "Upgrade blocked" or "Executions will fail". See n8n's [Migration Report guide](https://docs.n8n.io/changelog/v30-migration-tool) and [3.0 breaking changes](https://docs.n8n.io/changelog/v30-breaking-changes/).
 2. Back up the database. Keep the encryption key with the backup.
 3. Work through the sections below and change your inputs where they apply.
-4. Leave `n8n_image_tag` unset, or set it to an n8n 3.x version. The plan fails on a tag below 3.0, because an n8n 2.x image cannot start on chart `2.0.0`. Do not split the chart upgrade from the n8n upgrade.
+4. Leave `n8n_image_tag` unset, or set it to an n8n 3.x version. The plan fails on a tag below 3.0, because an n8n 2.x image cannot start on chart `2.0.0`. For a custom image whose tag carries no version, the plan checks `n8n_task_runner_image_tag` instead. Do not split the chart upgrade from the n8n upgrade.
 5. Leave `n8n_helm_atomic` at `false`.
 6. If the database is large, raise `n8n_helm_timeout` (default `600` seconds) for this apply. n8n 3.0 migrates when the first main pod starts, and the apply fails if the release is not ready in time.
 7. Apply in a low-traffic window. Avoid node drains and node group updates until the release reports `deployed`.

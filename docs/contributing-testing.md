@@ -18,6 +18,7 @@ All suites are plan-time tests with mocked providers. They need no AWS credentia
 | --- | --- |
 | `tests/defaults.tftest.hcl` | The main suite. Add most assertions here. |
 | `tests/additional-domains.tftest.hcl` | Runs that need a three-name certificate mock. |
+| `tests/main-maintenance.tftest.hcl` | The single-main and multi-main rollout, HPA and disruption settings. |
 | `tests/infrastructure-only.tftest.hcl` | `create_kubernetes_resources = false`. The only suite that asserts on the decoded `n8n_helm_values` output. |
 | `tests/helm-render.tftest.hcl` | Feeds `check-helm-render.sh`. Not for assertions. |
 | `examples/*/tests/defaults.tftest.hcl` | Each example's wiring to the module. |

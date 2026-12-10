@@ -37,7 +37,7 @@ order:
 
 1. Ingress, which deletes the ALB
 2. n8n Helm release
-3. Namespace
+3. Namespace, if the module created it (`create_namespace = true`, the default)
 4. KEDA, AWS Load Balancer Controller, Cluster Autoscaler, metrics-server
 5. EKS node group and cluster
 6. RDS, ElastiCache, S3

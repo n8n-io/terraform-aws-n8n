@@ -28,7 +28,8 @@ Before you turn it on:
   `WARM_IP_TARGET`, are replaced with the add-on's defaults. The module
   exposes no other vpc-cni settings. If you need them, leave this input
   `false` and manage the add-on yourself with `enableNetworkPolicy = "true"`
-  in its `configuration_values`, as `examples/large` does. Do not do both:
+  in its `configuration_values`. `examples/large` manages the add-on this way
+  for its own tuning, without enforcement turned on. Do not do both:
   AWS rejects a second resource for the same add-on.
 - **Setting it back to `false` does not turn enforcement off.** EKS stops
   managing vpc-cni but leaves it running as configured. To turn enforcement

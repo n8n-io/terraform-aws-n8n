@@ -14,7 +14,7 @@ Use it when some executions need bigger workers or must be kept apart from the s
 
 - Three extra worker Deployments, each with its own KEDA ScaledObject watching its own `jobs-<name>` queue.
 - `node_max` is 8, not 6. The pools' pods are added on top of the existing main, worker and webhook maximums.
-- `db_instance_class` is `db.t3.medium`, not `db.t3.small`. Every n8n pod opens up to `db_postgresdb_pool_size` database connections (default 9). About 30 pods at their maximums need about 270 connections, more than `db.t3.small` allows.
+- `db_instance_class` is `db.t3.medium`, not `db.t3.small`. Every n8n pod opens up to `db_postgresdb_pool_size` database connections (default 9). About 30 pods at their maximums need about 270 connections, more than `db.t3.small` allows. The `db.t3.medium` limit is an estimate, so check `SHOW max_connections` on the instance.
 - `n8n_chart_version` is a required input.
 
 If you raise any pool's maximum, recheck the database connection budget. Run `SHOW max_connections` on the database, and use a larger `db_instance_class`, a lower `db_postgresdb_pool_size`, or PgBouncer if the pods no longer fit.

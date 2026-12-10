@@ -43,7 +43,7 @@ To keep a secret out of state, create a Kubernetes Secret yourself and reference
 | External Redis AUTH token | `redis_auth_token_secret_ref` |
 | OTLP exporter headers | `n8n_otel_exporter_otlp_headers_secret_ref` |
 
-The generated Redis AUTH token and task runner token are always in state. So is the generated RDS password, unless you set `db_password_write_only = true`. See [Database](./database.md).
+Every secret the module generates is in state: the RDS password (unless you set `db_password_write_only = true`), the Redis AUTH token (when the module creates Redis with AUTH on), and the task runner token (unless `create_kubernetes_resources = false`). See [Database](./database.md).
 
 `n8n_otel_exporter_otlp_headers` and `n8n_log_streaming_destinations` are also written to ConfigMaps. Anyone who can read ConfigMaps in the n8n namespace can read them.
 
@@ -54,7 +54,7 @@ See [Secrets](./secrets.md).
 - `db_backup_retention_period` sets RDS backup retention. `0` disables backups. `db_snapshot_identifier` restores from a snapshot.
 - `redis_snapshot_retention_limit` sets ElastiCache snapshot retention. `0` disables snapshots.
 - The bucket is not versioned.
-- Copy the `n8n_encryption_key` output somewhere safe outside Terraform state. Without the key, stored credentials cannot be read. With `n8n_encryption_key_secret_ref` the output is `null`; back up your own Secret.
+- Copy the `n8n_encryption_key` output somewhere safe outside Terraform state. Without the key, stored credentials cannot be read. With `n8n_encryption_key_secret_ref` or `create_kubernetes_resources = false` the output is `null`; back up the key from your own Secret.
 
 See [Database](./database.md) for deletion protection.
 
@@ -64,4 +64,4 @@ A failed upgrade does not roll back the database. See [Upgrading n8n](./upgradin
 
 ## Infrastructure-only mode
 
-With `create_kubernetes_resources = false`, the module makes no call to the Kubernetes API. Everything inside the cluster becomes yours: the controllers, the Secrets, the Ingress, the n8n release, and the DNS records for the load balancer. The module generates no encryption key and no task runner token. See [Infrastructure-only mode](./infrastructure-only.md).
+With `create_kubernetes_resources = false`, the module makes no call to the Kubernetes API. Everything it would create through that API becomes yours: the controllers, the Secrets, the Ingress and the n8n release, plus the DNS records for the load balancer. The module still manages the EKS add-ons, which follow `create_eks` and `create_ebs_csi`. The module generates no encryption key and no task runner token. See [Infrastructure-only mode](./infrastructure-only.md).

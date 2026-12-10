@@ -28,12 +28,12 @@ In load tests with a light synthetic workflow, this configuration sustained abou
 | VPC CNI | `WARM_ENI_TARGET=0`, `WARM_IP_TARGET=2` | Stops each node reserving a full network interface of spare IPs |
 | Database | Aurora PostgreSQL I/O-Optimized, 1 writer and 1 reader | No IOPS ceiling, and automatic failover |
 | PgBouncer | 8 replicas, 1 vCPU each, transaction mode | PgBouncer is single-threaded, so add replicas, not CPU |
-| Database pool per pod | `db_postgresdb_pool_size = 20` | A smaller pool backs up under bursts and n8n reports the database as down |
+| Database pool per pod | `db_postgresdb_pool_size = 20` | A smaller pool backs up under bursts, and n8n then reports the database as down and returns 503s. The load tests also set `db_ping_timeout_ms = 20000`, which this example does not set |
 | Redis | `cache.r6g.2xlarge` | Headroom. Redis is not the limit at this tier |
 | Main pods | 6 to 60 | Mains serve the editor and API only |
 | Webhook pods | 30 to 80 | |
 | Worker pods | 20 to 320 | Throughput at this tier scales with the number of workers |
-| Worker concurrency | 10 | Workers are CPU-bound at 1 vCPU. Higher values add latency, not throughput |
+| Worker concurrency | 10 | Workers are CPU-bound at 1 vCPU. Higher values add no throughput, and newly scaled workers can't pick up the backlog |
 | Pruning | 24 hours or 5 million executions | See the note below |
 | Webhook memory | 1 Gi request, 4 Gi limit | 2 Gi caused out-of-memory errors under load |
 
@@ -46,6 +46,7 @@ On-demand prices in `us-east-1`:
 | Resource | Per month |
 | --- | --- |
 | EKS nodes (10 × `m7i.4xlarge`) | ~$5,887 |
+| EKS nodes at the maximum (50 × `m7i.4xlarge`) | ~$29,434 |
 | Aurora writer `db.r6g.8xlarge` | ~$5,606 |
 | Aurora reader `db.r6g.8xlarge` | ~$5,606 |
 | ElastiCache `cache.r6g.2xlarge` | ~$480 |
@@ -89,7 +90,11 @@ If pods keep logging `Database is not ready!` after a configuration change:
 1. Restart PgBouncer to drop stale Aurora connections: `kubectl rollout restart deployment/pgbouncer -n <namespace>`.
 2. If that does not help, scale every n8n Deployment to 0, wait until Aurora shows fewer than 10 connections, and scale back up.
 
-Before a load test, restart the n8n and PgBouncer Deployments and wait for Aurora's connection count to settle, so the test starts from clean connection pools.
+Before a load test, start from a clean state:
+
+1. Empty Redis with `redis-cli -h <redis-host> FLUSHALL` from a pod in the cluster. This deletes everything queued. Leftover queue state causes worker errors after a restart.
+2. Restart the n8n and PgBouncer Deployments.
+3. Wait for Aurora's connection count to settle.
 
 ## Teardown
 

@@ -38,7 +38,7 @@ terraform apply -compact-warnings
 
 3. For a replication group, use the primary endpoint as `redis_host`, not a node address. The primary endpoint follows a failover.
 4. Allow the EKS node subnets to reach Redis on `redis_port`. The module creates no security group rules for a Redis it does not manage.
-5. Check your Redis's `maxmemory-policy`. The module does not set one on a Redis it does not manage. Use `noeviction`. ElastiCache's default parameter group uses `volatile-lru`, which can evict queue keys under memory pressure.
+5. Check your Redis's `maxmemory-policy`. The module does not set one on a Redis it does not manage. Use `noeviction`. ElastiCache's default parameter group uses `volatile-lru`, which can evict keys that have a TTL, such as job locks, under memory pressure.
 
 Pass the AUTH token as a variable whose value is known at plan time. A token generated in the same apply, such as a `random_password`, fails the plan.
 

@@ -106,7 +106,8 @@ described in
 The module leaves n8n's license auto-renewal on
 (`N8N_LICENSE_AUTO_RENEW_ENABLED`). Do not turn it off without asking n8n
 first. With auto-renewal off, n8n needs a manual renewal every 10 days, and
-that renewal contacts the license server. Ask n8n how your certificate expires
+that renewal contacts the license server. If you miss one, n8n disables all
+licensed features. Ask n8n how your certificate expires
 and how to renew it.
 
 ### Switch back to a license key
@@ -115,6 +116,10 @@ and how to renew it.
    `n8n_license_cert_secret_ref`, and apply.
 2. Wait for the pods to roll.
 3. Delete the certificate Secret in a later apply.
+
+If n8n still shows the old license after the rollout, clear the stored
+certificate as described under "Change the license tier" in
+[Single-main maintenance](./upgrading-n8n.md#single-main-maintenance).
 
 If the Secret is deleted in the same apply, a pod that restarts before the
 rollout finishes fails with `CreateContainerConfigError`.

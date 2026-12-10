@@ -47,14 +47,18 @@ terraform apply -compact-warnings
 
 ## Use your own infrastructure
 
-Replace the stand-ins one layer at a time:
+Replace the stand-ins one layer at a time. With each stand-in, also delete its `customer_managed_*` output in `outputs.tf` and its entry in any `depends_on`. `terraform validate` fails while a reference to a deleted stand-in remains.
 
-- **Cluster.** Delete the "Customer-managed EKS cluster (stand-in)" section of `main.tf` and the `kubernetes_version` and `customer_managed_node_*` variables. Set `existing_eks_cluster_name`. Check [what your cluster must provide](../customer-managed-cluster/README.md#what-your-cluster-must-provide).
+- **Cluster.** Delete the "Customer-managed EKS cluster (stand-in)" section of `main.tf`, the `customer_managed_node_*` variables, and the `kubernetes_version` variable with its argument in `module "n8n"`. Then:
+  - Replace every remaining `aws_eks_cluster.customer_managed` reference with your cluster: its name in `module "n8n"`, `module "controllers"` and `dns.tf`, and its name, endpoint and CA certificate in `providers.tf`. A `data "aws_eks_cluster"` block gives you all three.
+  - Replace `vpc_id`, `vpc_cidr_block`, `private_subnets` and `public_subnets` with your cluster's VPC. The plan fails if the cluster is in a different VPC.
+  - Set `create_eks = false` in `module "controllers"`, so it does not duplicate Pod Identity associations the cluster already has.
+  - Check [what your cluster must provide](../customer-managed-cluster/README.md#what-your-cluster-must-provide).
 - **Database.** Delete the "Customer-managed RDS PostgreSQL (stand-in)" section and the `customer_managed_db_*` variables. Set `db_host` and `db_password`.
 - **Redis.** Delete the "Customer-managed Redis (stand-in)" section and the `customer_managed_redis_*` variables. Set `redis_host`, `redis_auth_token` and `redis_transit_encryption_enabled`. Check your Redis's `maxmemory-policy`, as described in [`customer-managed-redis`](../customer-managed-redis/README.md#use-your-own-redis).
 - **S3.** Delete the "Customer-managed S3 bucket (stand-in)" section and `customer_managed_s3_force_destroy`. Set `existing_s3_bucket_name`.
 - **Controllers.** If your own tooling installs the controllers, delete the `module "controllers"` call. The controllers still need their IAM roles and Pod Identity associations. Either keep the call for those, with only the `install_*` toggles you need, or create the bindings another way.
-- **Ingress.** If you have your own Ingress or load balancer setup, delete `ingress.tf` and `dns.tf`. Route to the Services named by the module's `n8n_service_name` and `n8n_webhook_service_name` outputs.
+- **Ingress.** If you have your own Ingress or load balancer setup, delete `ingress.tf`, `dns.tf` and the `alb_hostname` output. Route to the Services named by the module's `n8n_service_name` and `n8n_webhook_service_name` outputs.
 
 ## AWS Partner Revenue Measurement tag
 

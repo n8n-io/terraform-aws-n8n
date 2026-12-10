@@ -101,9 +101,11 @@ module "n8n" {
 ```
 
 - Too low, and n8n reports the proxy's IP as the client.
-- Too high, or with any route that bypasses the proxy, a caller can forge its
-  `X-Forwarded-For` address. Restrict the ALB to the proxy's egress addresses
-  with `alb_inbound_cidrs`.
+- Too high, and a caller can forge its `X-Forwarded-For` address.
+- At any value, a caller that bypasses the proxy can set its own
+  `X-Forwarded-For`. That includes a pod that calls the n8n Services
+  directly. Restrict the ALB to the proxy's egress addresses with
+  `alb_inbound_cidrs`.
 - The ALB presents the ACM certificate for `n8n_domain`. If the proxy
   validates the origin against a private CA, pass a `certificate_arn` issued
   by that CA.

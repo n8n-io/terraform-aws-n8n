@@ -48,6 +48,8 @@ Each main, worker and webhook processor pod can open up to `db_postgresdb_pool_s
 db_postgresdb_pool_size x (max main + max worker + max webhook replicas + worker pool maximums)
 ```
 
+With `n8n_worker_keda_pause = true`, count `n8n_worker_keda_paused_replica_count` as the worker maximum if it is higher.
+
 Keep that below the instance's `max_connections`, with headroom for the extra pods a rolling update starts. RDS derives `max_connections` from the instance class's memory. To read the live value, run `SHOW max_connections` on the instance.
 
 | Setup | Connections n8n can open | `max_connections` |
@@ -55,6 +57,6 @@ Keep that below the instance's `max_connections`, with headroom for the extra po
 | This page: 3 pods, pool size 3, `db.t4g.micro` | 9 | About 112 by AWS's formula; expect less |
 | Module defaults: 6 + 10 + 4 pods, pool size 9, `db.t3.small` | 180 | 191, of which n8n can use 184 |
 
-The module defaults fit with only 4 connections to spare. If you raise a replica maximum or the pool size, raise `db_instance_class` too.
+The module defaults fit with only 4 connections to spare, and anything else that connects to the database, such as `psql` or a monitoring agent, uses the same 184. If you raise a replica maximum or the pool size, raise `db_instance_class` too.
 
 `terraform plan` warns when the configured maximums exceed the known limit of the instance class. The warning does not fail the plan. It stays silent for instance classes it has no limit for and with `create_database = false`, so no warning is not proof that the setup fits.

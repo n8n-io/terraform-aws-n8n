@@ -71,7 +71,7 @@ terraform apply
 
 If the uninstall fails or leaves resources in `Terminating`, resolve that before you apply again.
 
-Do not uninstall a release in `pending-upgrade` or `pending-rollback`. Delete only its newest release secret, as in steps 1 and 2 of [Recovery from a stuck `pending-rollback` release](#recovery-from-a-stuck-pending-rollback-release).
+Do not uninstall a release in `pending-upgrade` or `pending-rollback`. Confirm that no `terraform apply` or Helm command is still running, then delete only its newest release secret, as in steps 1 and 2 of [Recovery from a stuck `pending-rollback` release](#recovery-from-a-stuck-pending-rollback-release).
 
 ## `terraform apply`: `Provider produced inconsistent result` after fixing a failed n8n upgrade
 
@@ -191,7 +191,7 @@ dynamic "path" {
 }
 ```
 
-A correctly routed webhook path answers with `application/json`, for example `404 {"code":404,"message":"The requested webhook ... is not registered."}`, never `text/html`.
+A correctly routed webhook path that matches no workflow answers with `application/json`, for example `404 {"code":404,"message":"The requested webhook ... is not registered."}`. If it returns the editor's HTML, the path is reaching the main pods. A form path (`/form`, `/form-waiting`) returns HTML when it works, so check that the page is the form and not the editor.
 
 See [Ingress](./ingress.md) and [`examples/split-ingress`](../examples/split-ingress/).
 
@@ -199,7 +199,7 @@ See [Ingress](./ingress.md) and [`examples/split-ingress`](../examples/split-ing
 
 ### Symptom
 
-You set `alb_inbound_cidrs` or `alb_inbound_prefix_list_ids`, or `admin_allowed_cidr_blocks` in `examples/split-ingress`. The apply succeeds and the annotation is on the Ingress, but the ALB's security group still allows `0.0.0.0/0` or another range.
+You set `alb_inbound_cidrs` or `alb_inbound_prefix_list_ids`, or `admin_allowed_cidr_blocks` in `examples/split-ingress` (which restricts only the internal admin ALB). The apply succeeds and the annotation is on the Ingress, but the ALB's security group still allows `0.0.0.0/0` or another range.
 
 ### Cause
 

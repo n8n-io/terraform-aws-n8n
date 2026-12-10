@@ -131,7 +131,9 @@ Pins that are behind on purpose.
 - Consumers of the published module use their own lock file, not these.
 - Every example discovers availability zones dynamically and carries a scoped
   checkov exception for `CKV_AWS_394` on that data source. Keep the exception
-  scoped to the data source, not repo-wide.
+  scoped to the data source, not repo-wide. The accepted risk: a change to
+  the zones AWS returns can replace subnets. For a long-lived deployment, pin
+  the zone identities in the VPC configuration and review the plan.
 
 ## What the automated drift report cannot see
 

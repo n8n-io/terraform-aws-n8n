@@ -37,8 +37,10 @@ Each input's full description is in the [Inputs table](../README.md#inputs).
   Autoscaler auto-discovery tags, Terraform can reach the API server, and
   nothing on the cluster collides with the names the module installs. Read the
   input's description before you set it.
-- **Controllers.** An `install_<x> = false` toggle only skips the Helm
-  install. n8n still needs what the controller provides: metrics-server for
+- **Controllers.** An `install_<x> = false` toggle skips the Helm install.
+  When the module creates the cluster, it still creates the IAM role and Pod
+  Identity association for the Load Balancer Controller and Cluster
+  Autoscaler. n8n still needs what the controller provides: metrics-server for
   the main and webhook autoscalers, KEDA for the worker `ScaledObject`, and a
   load balancer controller for the Ingress.
 - **Existing cluster with its own Load Balancer Controller.** The module
@@ -67,7 +69,9 @@ The module does not create or scale a worker fleet outside EKS, such as an ECS
 service. It exposes what such a fleet needs to join the same queue and
 storage as outputs: `redis_endpoint`, `redis_auth_token`, `rds_endpoint`,
 `db_password`, `s3_bucket_name` and `n8n_encryption_key`. The `db_password`
-output is `null` when `db_password_write_only = true`.
+output is `null` when `db_password_write_only = true`. The `n8n_encryption_key`
+output is `null` when you set `n8n_encryption_key_secret_ref` or
+`create_kubernetes_resources = false`.
 
 ## Examples
 
