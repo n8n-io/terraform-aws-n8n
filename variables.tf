@@ -2272,10 +2272,15 @@ variable "db_host" {
 }
 
 variable "db_password" {
-  description = "Password for the external database specified by db_host. Required when create_database = false, unless db_password_secret_ref supplies it instead; see that variable, which owns the combined validation to avoid a variable-validation dependency cycle between the two. Ignored otherwise: the module generates a random password for its managed RDS instance, or takes db_password_wo when db_password_write_only = true."
+  description = "Password for the external database specified by db_host. Required when create_database = false, unless db_password_secret_ref supplies it instead; see that variable, which owns the combined validation to avoid a variable-validation dependency cycle between the two. Must be null when create_kubernetes_resources = false and create_database = false: the module creates no Kubernetes Secret in that mode, so the password would sit in Terraform state and reach nothing but the db_password output; create the Secret yourself and set db_password_secret_ref instead. Ignored otherwise: the module generates a random password for its managed RDS instance, or takes db_password_wo when db_password_write_only = true."
   type        = string
   default     = null
   sensitive   = true
+
+  validation {
+    condition     = var.create_kubernetes_resources ? true : (var.create_database ? true : var.db_password == null)
+    error_message = "db_password must be null when create_kubernetes_resources = false and create_database = false. The module creates no Kubernetes Secret in that mode, so the password would be stored in Terraform state and used by nothing but the db_password output. Create the Secret yourself and name it with db_password_secret_ref. See docs/infrastructure-only.md."
+  }
 }
 
 variable "db_password_secret_ref" {
@@ -2803,10 +2808,15 @@ variable "redis_port" {
 }
 
 variable "redis_auth_token" {
-  description = "AUTH token for an external Redis supplied via redis_host (create_elasticache = false). Optional even then: leave null if that Redis accepts unauthenticated connections, or supply the token instead through redis_auth_token_secret_ref. Ignored when create_elasticache = true: the module generates and manages its own token on the ElastiCache it provisions (see redis_transit_encryption_enabled), and cannot put a caller-supplied credential on infrastructure it owns and rotates on its own schedule. Wired to n8n and KEDA the same way the module-generated token is: as a Kubernetes Secret referenced by name (QUEUE_BULL_REDIS_PASSWORD), never inlined into the Helm release values or the KEDA ScaledObject manifest."
+  description = "AUTH token for an external Redis supplied via redis_host (create_elasticache = false). Optional even then: leave null if that Redis accepts unauthenticated connections, or supply the token instead through redis_auth_token_secret_ref. Must be null when create_kubernetes_resources = false and create_elasticache = false: the module creates no Kubernetes Secret in that mode, so the token would sit in Terraform state and reach nothing but the redis_auth_token output; create the Secret yourself and set redis_auth_token_secret_ref instead. Ignored when create_elasticache = true: the module generates and manages its own token on the ElastiCache it provisions (see redis_transit_encryption_enabled), and cannot put a caller-supplied credential on infrastructure it owns and rotates on its own schedule. Wired to n8n and KEDA the same way the module-generated token is: as a Kubernetes Secret referenced by name (QUEUE_BULL_REDIS_PASSWORD), never inlined into the Helm release values or the KEDA ScaledObject manifest."
   type        = string
   sensitive   = true
   default     = null
+
+  validation {
+    condition     = var.create_kubernetes_resources ? true : (var.create_elasticache ? true : var.redis_auth_token == null)
+    error_message = "redis_auth_token must be null when create_kubernetes_resources = false and create_elasticache = false. The module creates no Kubernetes Secret in that mode, so the token would be stored in Terraform state and used by nothing but the redis_auth_token output. Create the Secret yourself and name it with redis_auth_token_secret_ref. See docs/infrastructure-only.md."
+  }
 }
 
 variable "redis_auth_token_secret_ref" {

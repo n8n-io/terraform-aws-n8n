@@ -129,7 +129,13 @@ before you apply. The changes that need a decision or an action:
     `n8n_encryption_key` must be `null` (a plan-time error otherwise, because
     the value would be stored in state unused). The license rule relaxes
     there to at most one of `n8n_license_key_secret_ref` and
-    `n8n_license_cert_secret_ref`.
+    `n8n_license_cert_secret_ref`. On an external database or Redis
+    (`create_database = false`, `create_elasticache = false`), a literal
+    `db_password` or `redis_auth_token` is rejected for the same reason: set
+    `db_password_secret_ref` or `redis_auth_token_secret_ref` to a Secret you
+    create. With `redis_auth_token_secret_ref` the module cannot hash the token
+    into a pod annotation, so a token rotation does not restart the pods; do
+    that yourself.
   - `modules/controllers` takes the same input. It gates the four Helm
     releases and the StorageClass only; the IAM roles, Pod Identity
     associations and the EBS CSI add-on keep their existing gates.
