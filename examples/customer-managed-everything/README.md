@@ -1,85 +1,78 @@
 # Customer-managed everything example
 
-Every layer `terraform-aws-n8n` can create, instead handed a customer-managed one: EKS cluster, RDS PostgreSQL, ElastiCache Redis, S3 bucket, and every cluster controller (AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA, EBS CSI driver). n8n is layered on top, consuming all of it, owning none of it.
+Deploys n8n onto infrastructure the module does not create: the EKS cluster, the database, Redis, the S3 bucket, the cluster controllers and the Ingress. Use it as a reference when a platform team already runs all of these.
 
-Use this as the comprehensive reference for a platform team that already runs everything: a shared EKS cluster, a shared database and cache tier, a shared bucket convention, and its own controller installs, who want n8n deployed onto that estate rather than getting a dedicated stack. It is also a demonstration of why `modules/controllers` was extracted from the root module: this example invokes that submodule directly, exactly the pattern that extraction exists for.
-
-For the single-layer version of this same pattern, see [`examples/customer-managed-cluster`](../customer-managed-cluster/), [`examples/customer-managed-redis`](../customer-managed-redis/), and [`examples/customer-managed-s3`](../customer-managed-s3/). This example combines all three, plus the controllers.
+For one layer at a time, see [`customer-managed-cluster`](../customer-managed-cluster/README.md), [`customer-managed-redis`](../customer-managed-redis/README.md) and [`customer-managed-s3`](../customer-managed-s3/README.md). [docs/customer-managed-infrastructure.md](../../docs/customer-managed-infrastructure.md) describes the inputs.
 
 ## What it creates
 
-This example is two things layered together, same shape as the single-layer examples, just with every layer at once:
+Stand-ins for your existing infrastructure, in plain Terraform:
 
-1. **Stand-ins for infrastructure a platform team already has**, all plain Terraform, entirely independent of the `terraform-aws-n8n` module:
-   - An `aws_eks_cluster` with its own node group, IAM roles, and `eks-pod-identity-agent` addon (same as `examples/customer-managed-cluster`).
-   - An `aws_db_instance` (RDS PostgreSQL) with its own subnet group and security group.
-   - An `aws_elasticache_replication_group` with transit encryption required and an AUTH token, and an `aws_elasticache_parameter_group` (family `redis7`, `maxmemory-policy = noeviction`) (same as `examples/customer-managed-redis`).
-   - An `aws_s3_bucket` with its own public-access block and SSE-S3 configuration (same as `examples/customer-managed-s3`).
-   - A `kubernetes_ingress_v1` and its Route53 alias record, since `create_ingress = false` means the module itself owns none of that either; see "Why this example owns its own Ingress" below.
-2. **A direct `module "controllers"` call** (`source = "../../modules/controllers"`), installing the AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA, and the EBS CSI driver against the stand-in cluster, standing in for whatever a platform team's own GitOps or IaC would install onto its shared cluster.
-3. **`module "n8n"`**, with every layer wired to the stand-ins above and every controller toggle set to `false`, since `module.controllers` above is installing them instead:
+- An EKS cluster with a node group and the `eks-pod-identity-agent` add-on.
+- An RDS PostgreSQL instance.
+- An ElastiCache replication group with TLS, an AUTH token and `maxmemory-policy = noeviction`.
+- An S3 bucket with a public-access block and SSE-S3 encryption.
+- An Ingress and its Route 53 alias record, in `ingress.tf` and `dns.tf`.
 
-   | Layer | Toggle | Wired to |
-   |---|---|---|
-   | EKS cluster | `create_eks = false` | `aws_eks_cluster.customer_managed.name` |
-   | RDS PostgreSQL | `create_database = false` | `aws_db_instance.customer_managed.address` |
-   | ElastiCache Redis | `create_elasticache = false` | `aws_elasticache_replication_group.customer_managed.primary_endpoint_address` |
-   | S3 bucket | `create_s3_bucket = false` | `aws_s3_bucket.customer_managed.id` |
-   | LBC | `install_lbc = false` | installed by `module.controllers` instead |
-   | Cluster Autoscaler | `install_cluster_autoscaler = false` | installed by `module.controllers` instead |
-   | metrics-server | `install_metrics_server = false` | installed by `module.controllers` instead |
-   | KEDA | `install_keda = false` | installed by `module.controllers` instead |
-   | EBS CSI driver | `create_ebs_csi = false` | installed by `module.controllers` instead |
-   | Ingress | `create_ingress = false` | this example's own `kubernetes_ingress_v1.n8n` (`ingress.tf`) |
+A direct call to `modules/controllers`, which installs the AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA and the EBS CSI driver. It stands in for your platform team's own controller installs.
 
-## Why this example owns its own Ingress
+The n8n module, with every layer turned off and pointed at the stand-ins:
 
-`install_lbc = false` carries a hard plan-time validation: it's incompatible with `create_ingress = true`, because the module's own Ingress waits for an ALB (`wait_for_load_balancer = true`) from an LBC it thinks it never installed, and that wait times out the apply. The validation's own error message names the fix: set `create_ingress = false` and point your own Ingress resources at an LBC you install another way. That's exactly what `ingress.tf` and `dns.tf` do here: a single ALB Ingress, routed the same way the module's own would be (webhook path prefixes to the webhook processors, everything else to the mains), pointed at the ALB that the directly-invoked `module.controllers`' LBC provisions, with this example owning the Route53 alias record the module would otherwise have created.
+| Layer | Toggle | Points at |
+| --- | --- | --- |
+| EKS cluster | `create_eks = false` | `aws_eks_cluster.customer_managed` |
+| Database | `create_database = false` | `aws_db_instance.customer_managed` |
+| Redis | `create_elasticache = false` | `aws_elasticache_replication_group.customer_managed` |
+| S3 bucket | `create_s3_bucket = false` | `aws_s3_bucket.customer_managed` |
+| Controllers | `install_lbc`, `install_cluster_autoscaler`, `install_metrics_server`, `install_keda` and `create_ebs_csi`, all `false` | `module.controllers` |
+| Ingress | `create_ingress = false` | `kubernetes_ingress_v1.n8n` in `ingress.tf` |
 
-## A note on the provider/dependency ordering
+The example owns the Ingress because the module rejects `install_lbc = false` together with `create_ingress = true`. The Ingress in `ingress.tf` routes the same way the module's would: webhook path prefixes to the webhook processors, everything else to the main pods.
 
-`providers.tf` configures the `kubernetes`/`helm` providers against `module.n8n`'s `cluster_endpoint`/`cluster_certificate_authority_data` outputs, the same as every other example. `module.controllers` uses those same providers (it has its own `helm_release` and `kubernetes_storage_class_v1` resources), which means `module.controllers` already depends on `module.n8n` implicitly, through the provider configuration, before any explicit `depends_on` is written. `module.n8n` deliberately has no `depends_on module.controllers`: adding one creates a genuine dependency cycle (confirmed directly: `terraform validate` reports one). `ingress.tf`'s own Ingress depends on both modules explicitly instead, since it needs the Services `module.n8n` creates and the LBC `module.controllers` installs.
-
-## AWS Partner Revenue Measurement tag
-
-`aws_partner_attribution_tag` reaches every taggable stand-in resource through `local.common_tags`, the module's resources through the same input, and `modules/controllers` through `lbc_default_tags` and `ebs_volume_tags`. The stand-in node group is tagged as a node group only: EKS does not copy those tags to the instances and volumes it launches, and this example attaches no launch template, so those carry no `aws-apn-id`. On a real customer-managed cluster the node group is yours. Giving an existing node group a launch template with `tag_specifications` replaces its nodes, so plan the rotation (surge capacity, drain order, a maintenance window) before you make that change.
-
-## Adapting to your real infrastructure
-
-To point this at infrastructure you actually run instead of the stand-ins, layer by layer:
-
-- **Cluster**: delete the "Customer-managed EKS cluster (stand-in)" section of `main.tf` and the `kubernetes_version`/`customer_managed_node_*` variables it used; set `existing_eks_cluster_name` to your cluster's name. See `examples/customer-managed-cluster`'s README for the four `existing_eks_cluster_prerequisites_confirmed` items you need to verify yourself on a real shared cluster, and for the `eks-pod-identity-agent` hard prerequisite.
-- **Database**: delete the "Customer-managed RDS" section and `customer_managed_db_*` variables; set `db_host`/`db_password` to your own database's endpoint and password.
-- **Redis**: delete the "Customer-managed Redis" section and `customer_managed_redis_*` variables; set `redis_host`/`redis_auth_token`/`redis_transit_encryption_enabled` to your own Redis's coordinates. See `examples/customer-managed-redis`'s README for the AUTH/TLS specifics and for checking your Redis's `maxmemory-policy`, which the deleted stand-in set to `noeviction`.
-- **S3**: delete the "Customer-managed S3" section and `customer_managed_s3_force_destroy`; set `existing_s3_bucket_name` to your own bucket's name.
-- **Controllers**: if your platform team's own GitOps already installs LBC/Cluster Autoscaler/metrics-server/KEDA/EBS CSI, delete the `module "controllers"` call entirely; the IAM roles and Pod Identity associations those controllers need still have to exist somewhere, though, so either keep invoking `modules/controllers` (with only the toggles you actually need, `install_*` per-controller) for the IAM wiring alone, or otherwise make sure each ServiceAccount's Pod Identity binding is provisioned another way.
-- **Ingress**: if your platform team fronts everything with its own Ingress/ALB convention, delete `ingress.tf`/`dns.tf` and set `create_ingress = false` with no replacement Ingress here, wiring your own routing to `module.n8n`'s `n8n_service_name`/`n8n_webhook_service_name` outputs instead.
-
-See the root [README.md → "Customer-managed infrastructure"](../../README.md#customer-managed-infrastructure) for the full state matrix, and [`docs/customer-managed-infrastructure.md`](../../docs/customer-managed-infrastructure.md) for the convention behind every toggle used here.
-
-## Production considerations
-
-EKS, RDS, Redis, and S3 are all caller-owned in this example, so their build-time constraints (cluster/instance naming, subnet placement, encryption toggles, bucket naming) belong to whoever manages those stand-ins, not to this root module's inputs. The one setting this example still owns is the n8n encryption key: back it up immediately after the first apply (`terraform output -raw n8n_encryption_key`). See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the full module-level and AWS-level list, most of which does not apply here because every layer is customer-managed.
+Do not add `depends_on = [module.controllers]` to `module "n8n"`. It creates a dependency cycle, because the controllers module uses providers configured from the n8n module's outputs.
 
 ## Prerequisites
 
-- A Route53 hosted zone for the parent domain (e.g. `example.com` if `n8n_domain = n8n.example.com`). Note its zone ID.
+The same as [`small`](../small/README.md#prerequisites).
 
 ## Apply
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars and set n8n_domain, route53_zone_id, n8n_license_key
+# Edit terraform.tfvars: set n8n_domain, route53_zone_id and n8n_license_key
 
 terraform init
 terraform apply -compact-warnings
 ```
 
-After apply, see the root [`docs/post-deployment.md`](../../docs/post-deployment.md) for DNS propagation and license activation.
+## Use your own infrastructure
 
-## A note on test coverage
+Replace the stand-ins one layer at a time:
 
-Same structural limitation as [`examples/customer-managed-cluster`](../customer-managed-cluster/), and worse here: this example adds more check blocks that hit the same `data.aws_eks_cluster.existing`-under-mocking problem once `create_database` and `create_elasticache` are also `false`. A normal, successful-plan assertion of this example's own wiring is not achievable under `command = plan` with mocked providers. Three `expect_failures` run blocks do pass, on `cluster_name`, `customer_managed_redis_auth_token`, and `customer_managed_db_password`: each feeds a root-level stand-in resource's argument directly, which cascades widely enough to keep Terraform from reaching the unresolvable check blocks. See the comment at the top of `tests/defaults.tftest.hcl` for the full writeup, including which variables were tested and found NOT to have this property. `terraform validate`, `terraform fmt`, and `tflint` all pass against this example; exercising it end to end needs real AWS credentials.
+- **Cluster.** Delete the "Customer-managed EKS cluster (stand-in)" section of `main.tf` and the `kubernetes_version` and `customer_managed_node_*` variables. Set `existing_eks_cluster_name`. Check [what your cluster must provide](../customer-managed-cluster/README.md#what-your-cluster-must-provide).
+- **Database.** Delete the "Customer-managed RDS PostgreSQL (stand-in)" section and the `customer_managed_db_*` variables. Set `db_host` and `db_password`.
+- **Redis.** Delete the "Customer-managed Redis (stand-in)" section and the `customer_managed_redis_*` variables. Set `redis_host`, `redis_auth_token` and `redis_transit_encryption_enabled`. Check your Redis's `maxmemory-policy`, as described in [`customer-managed-redis`](../customer-managed-redis/README.md#use-your-own-redis).
+- **S3.** Delete the "Customer-managed S3 bucket (stand-in)" section and `customer_managed_s3_force_destroy`. Set `existing_s3_bucket_name`.
+- **Controllers.** If your own tooling installs the controllers, delete the `module "controllers"` call. The controllers still need their IAM roles and Pod Identity associations. Either keep the call for those, with only the `install_*` toggles you need, or create the bindings another way.
+- **Ingress.** If you have your own Ingress or load balancer setup, delete `ingress.tf` and `dns.tf`. Route to the Services named by the module's `n8n_service_name` and `n8n_webhook_service_name` outputs.
+
+## AWS Partner Revenue Measurement tag
+
+EKS does not copy a node group's tags to the instances and volumes it launches, so the stand-in's nodes do not carry `aws-apn-id`. The same is true of your own node group unless it has a launch template with `tag_specifications`. Adding a launch template to an existing node group replaces its nodes. See [docs/partner-attribution-tag.md](../../docs/partner-attribution-tag.md).
+
+## After apply and teardown
+
+Follow [After apply](../small/README.md#after-apply) and [Teardown](../small/README.md#teardown) in `small`. The database password is yours here, so only the encryption key needs backing up:
+
+```bash
+terraform output -raw n8n_encryption_key
+```
+
+## Production considerations
+
+The module creates no database or bucket here, so their deletion protection, backups and encryption are set on your own resources, not through module inputs. The stand-ins in `main.tf` are configured for easy teardown and are not a production baseline.
+
+## Reference
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

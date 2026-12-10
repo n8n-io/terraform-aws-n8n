@@ -1,90 +1,75 @@
 # Customer-managed cluster example
 
-Points `terraform-aws-n8n` at an EKS cluster it does not own, instead of letting it create one.
+The same deployment as [`small`](../small/README.md), except that n8n runs on an EKS cluster the module does not create (`create_eks = false`). Use it as a reference when a platform team already runs EKS and n8n should deploy onto a shared cluster.
 
-Use this when a platform team already provisions and runs EKS clusters company-wide, and n8n should deploy onto shared infrastructure rather than getting its own dedicated cluster.
+See [docs/customer-managed-infrastructure.md](../../docs/customer-managed-infrastructure.md) for the inputs.
 
 ## What it creates
 
-This example is two things layered together:
+- A stand-in for your existing cluster, in the "Customer-managed EKS cluster (stand-in)" section of `main.tf`: an EKS cluster, a node group sized like `small` (`t3.xlarge`, 3 to 6 nodes), their IAM roles, and the `eks-pod-identity-agent` add-on.
+- Everything `small` creates except the cluster and node group: RDS, Redis, S3, the cluster controllers, the EBS CSI driver and the n8n Helm release.
 
-1. **A stand-in for infrastructure a platform team already has.** `main.tf`'s "Customer-managed EKS cluster (stand-in)" section provisions an `aws_eks_cluster`, its node group, both IAM roles, and the `eks-pod-identity-agent` addon, with plain Terraform resources, entirely independent of the `terraform-aws-n8n` module. In a real deployment this section would not exist: the cluster would already be running, owned by whatever created it (a platform team's own Terraform, Karpenter, eksctl, the console). Sized the same as [`examples/small`](../small/)'s module-created cluster (`t3.xlarge` nodes, desired/min 3, max 6), not a cheaper demo tier, because the module's own `node_instance_type` description warns that anything smaller leaves insufficient headroom for HPA to scale the full multi-main n8n workload.
-2. **Everything the `terraform-aws-n8n` module creates, except the EKS cluster itself** (`create_eks = false`): RDS PostgreSQL, ElastiCache Redis, S3 bucket, the AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA, the EBS CSI driver, and the n8n Helm release. The module is wired at the stand-in cluster's name exactly as it would be at a real customer-managed cluster.
+## What your cluster must provide
 
-## The four things you have to confirm yourself
+The plan fails unless the cluster:
 
-`existing_eks_cluster_prerequisites_confirmed = true` is an explicit attestation, not a rubber stamp: setting it is a claim that four specific things hold, none of them checkable at plan time the way the cluster's Kubernetes version and VPC already are (see the root module's `existing_eks_cluster_prerequisites_confirmed` variable for the full description). Here is how this example's own stand-in cluster satisfies each one, so the attestation in `main.tf` isn't asserted blind:
+- Has the `eks-pod-identity-agent` add-on installed.
+- Is in the VPC you pass as `vpc_id`.
 
-1. **Node capacity.** Sized identically to `examples/small`'s module-created cluster, so the same HPA/KEDA maxima the module computes fit the same way they do there.
-2. **Cluster Autoscaler auto-discovery tags.** Set explicitly on `aws_eks_node_group.customer_managed` in `main.tf` (`k8s.io/cluster-autoscaler/<cluster>=owned` and `k8s.io/cluster-autoscaler/enabled=true`), since the module cannot tag infrastructure it doesn't own.
-3. **API server reachability.** The stand-in cluster's endpoint is public, and this example applies from wherever `terraform apply` runs, same as `examples/small`.
-4. **Naming and identity collisions.** This is a fresh, single-purpose cluster created only for this example, so there is nothing else on it for the module's IAM role names, `ServiceAccount` names, or Pod Identity associations to collide with.
+The module cannot check the next four. You confirm them by setting `existing_eks_cluster_prerequisites_confirmed = true`:
 
-On a **real** shared cluster, you would need to verify these yourself instead of relying on this example's answers: check actual schedulable capacity (especially if the cluster runs Karpenter, self-managed ASGs, or Fargate rather than a plain EKS-managed node group), confirm the existing node group already carries the Cluster Autoscaler tags, confirm the API endpoint is reachable from wherever you run `terraform apply`, and check for name collisions with whatever else already runs on that cluster.
+1. **Node capacity.** The cluster can schedule the n8n pods at their autoscaling maximums. Check this carefully on clusters that use Karpenter, self-managed node groups or Fargate.
+2. **Cluster Autoscaler tags.** The node group carries `k8s.io/cluster-autoscaler/<cluster>=owned` and `k8s.io/cluster-autoscaler/enabled=true`. Or you set `install_cluster_autoscaler = false` because the cluster has its own autoscaler.
+3. **API access.** The cluster's API endpoint is reachable from where you run `terraform apply`.
+4. **No name collisions.** Nothing on the cluster already uses the IAM role names, ServiceAccount names or Pod Identity associations the module creates.
 
-## The hard prerequisite: Pod Identity agent
-
-Unlike the four attestation items above, the `eks-pod-identity-agent` addon is not something you merely attest to: the AWS provider itself fails the plan (a `ResourceNotFoundException`) if the named cluster doesn't already have it installed, before any Pod Identity association is attempted. This example's stand-in cluster installs it itself (`aws_eks_addon.customer_managed_pod_identity`), named and versioned the same way the module installs it on the `create_eks = true` path. A real customer-managed cluster needs this addon already present; if it isn't, the fix is to install it there first (outside this module), not to work around the plan failure.
-
-## AWS Partner Revenue Measurement tag
-
-`aws_partner_attribution_tag` reaches the stand-in cluster, its node group and its other resources through `local.common_tags`, and the module's own resources through the same input. The stand-in node group is tagged as a node group only: EKS does not copy those tags to the instances and volumes it launches, and this example attaches no launch template, so those carry no `aws-apn-id`. On a real customer-managed cluster the node group is yours. Giving an existing node group a launch template with `tag_specifications` replaces its nodes, so plan the rotation (surge capacity, drain order, a maintenance window) before you make that change.
-
-## Adapting to your real infrastructure
-
-To point this at a cluster you actually run instead of the stand-in. Every reference to the stand-in has to go, not just the resources themselves: steps 1 to 3 are a set, and doing only the first leaves `outputs.tf` and the `module "n8n"` call pointing at resources and variables that no longer exist, which `terraform validate` rejects outright with "Reference to undeclared resource".
-
-1. Delete the entire "Customer-managed EKS cluster (stand-in)" section from `main.tf` (both IAM roles and their policy attachments, the `aws_eks_cluster`, `aws_eks_node_group`, and `aws_eks_addon` resources), and the `customer_managed_node_*` variables it used.
-2. Delete the `customer_managed_cluster_name` output from `outputs.tf`. It reads `aws_eks_cluster.customer_managed.name`, which step 1 just removed.
-3. In `module "n8n"`, replace the values wired to those deleted resources with your own cluster's identity, and drop the `kubernetes_version` argument along with the variable that backed it. On the `create_eks = false` path the module uses that input only to warn when it disagrees with the cluster's real version, and your cluster's version is not yours to declare here:
-   ```hcl
-   create_eks                                   = false
-   existing_eks_cluster_name                    = "your-existing-cluster-name"
-   existing_eks_cluster_prerequisites_confirmed = true # only after you've verified the four items above yourself
-   ```
-   The argument is purely advisory either way: dropping it leaves the module's own default ("1.35", `variables.tf`) in place, which still runs the mismatch check on every plan and warns if your cluster is on a different version. Setting it to the version your cluster actually runs does the opposite of what you might expect: it makes the check agree with itself and silences the warning entirely, rather than turning it on.
-4. Leave `providers.tf` alone. It reads `module.n8n.cluster_endpoint` / `cluster_certificate_authority_data` rather than the stand-in resources, and on the `create_eks = false` path those outputs already resolve through the module's own `data.aws_eks_cluster` read of whatever `existing_eks_cluster_name` names, so they point at your cluster the moment step 3 is done. (`examples/customer-managed-everything` deliberately does *not* do this, because it invokes `modules/controllers` directly and needs an ordering edge that provider wiring would turn into a cycle; that constraint does not apply here.)
-5. Confirm the `eks-pod-identity-agent` addon is already installed on that cluster; the plan fails outright if it isn't.
-6. Confirm your cluster's node group already carries the Cluster Autoscaler auto-discovery tags, or that you're intentionally leaving `install_cluster_autoscaler = false` because a platform-managed autoscaler already runs there.
-7. Your cluster must be in the same VPC as `vpc_id`; the module hard-fails the plan on a mismatch, rather than producing infrastructure that looks correct and silently can't reach it.
-
-See the root [README.md → "Customer-managed infrastructure"](../../README.md#customer-managed-infrastructure) for the full state matrix, and [`docs/customer-managed-infrastructure.md`](../../docs/customer-managed-infrastructure.md) for the convention behind every toggle like this one.
+The stand-in cluster meets all four.
 
 ## Prerequisites
 
-- A Route53 hosted zone for the parent domain (e.g. `example.com` if `n8n_domain = n8n.example.com`). Note its zone ID.
+The same as [`small`](../small/README.md#prerequisites).
 
 ## Apply
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars and set n8n_domain, route53_zone_id, n8n_license_key
+# Edit terraform.tfvars: set n8n_domain, route53_zone_id and n8n_license_key
 
 terraform init
 terraform apply -compact-warnings
 ```
 
-After apply, see the root [`docs/post-deployment.md`](../../docs/post-deployment.md) for DNS propagation and license activation.
+## Use your own cluster
+
+Do steps 1 to 3 together. `terraform validate` fails if any reference to the stand-in remains.
+
+1. Delete the "Customer-managed EKS cluster (stand-in)" section from `main.tf`, and the `customer_managed_node_*` variables.
+2. Delete the `customer_managed_cluster_name` output from `outputs.tf`.
+3. In `module "n8n"`, set your cluster's name. Remove the `kubernetes_version` argument and its variable:
+
+   ```hcl
+   create_eks                                   = false
+   existing_eks_cluster_name                    = "your-existing-cluster-name"
+   existing_eks_cluster_prerequisites_confirmed = true # after you have checked the four items above
+   ```
+
+4. Leave `providers.tf` as it is. It reads the cluster endpoint from the module's outputs, which now describe your cluster.
+
+With `create_eks = false`, `kubernetes_version` only produces a plan warning when it differs from the cluster's real version.
+
+## AWS Partner Revenue Measurement tag
+
+EKS does not copy a node group's tags to the instances and volumes it launches, so the stand-in's nodes do not carry `aws-apn-id`. The same is true of your own node group unless it has a launch template with `tag_specifications`. Adding a launch template to an existing node group replaces its nodes. See [docs/partner-attribution-tag.md](../../docs/partner-attribution-tag.md).
+
+## After apply and teardown
+
+Follow [After apply](../small/README.md#after-apply) and [Teardown](../small/README.md#teardown) in `small`.
 
 ## Production considerations
 
-This example is a reference deployment optimized for clean `apply` / `destroy` cycles during evaluation. Only the EKS cluster is customer-managed here; the module still creates RDS and S3 with the same teardown-friendly defaults documented in [`examples/small`](../small/README.md#production-considerations), and you should review those before promoting this example to production:
+The same as [`small`](../small/README.md#production-considerations). The module still creates RDS and S3 here, and this example passes the same inputs through.
 
-| Module input | Current default | Production |
-|---|---|---|
-| `db_backup_retention_period` | `7` | Match your RPO (up to 35 days) |
-| `db_deletion_protection` | `false` | `true` |
-| `db_skip_final_snapshot` | `true` | `false`, plus set `db_final_snapshot_identifier` |
-| `db_delete_automated_backups` | `true` | `false` |
-| `s3_force_destroy` | `true` | `false` |
-
-These inputs are passed straight through to the module; set them in `terraform.tfvars` (or via any other variable source) to override the defaults. They no longer require wrapping or forking the module.
-
-See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the module-level settings elsewhere in the root module that are fixed at the first `terraform apply`.
-
-## A note on test coverage
-
-Unlike [`customer-managed-redis`](../customer-managed-redis/) and [`customer-managed-s3`](../customer-managed-s3/), this example's `tests/defaults.tftest.hcl` cannot assert a normal, successful plan of its own wiring. The module's own `create_eks = false` path reads the existing cluster through `data.aws_eks_cluster.existing`, and that data source's result is unresolvable under `command = plan` with mocked providers once nested inside this example's `module "n8n"` call, a limitation confirmed by direct experimentation rather than assumed; see the comment at the top of that test file for the full writeup, including why one `run` block (`cluster_name` length validation) passes anyway: its failure cascades widely enough through the config to block the unresolvable check blocks from ever being reached, which most other variables' validations don't. The module's own `create_eks = false` logic is already covered by 400+ run blocks in the repo root's `tests/defaults.tftest.hcl`, tested directly rather than through an example wrapper. `terraform validate`, `terraform fmt`, and `tflint` all pass against this example; exercising it end to end needs real AWS credentials.
+## Reference
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

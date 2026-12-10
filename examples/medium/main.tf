@@ -89,8 +89,7 @@ module "n8n" {
   # volume, execution-data writes are usually the dominant write load on the
   # database, so "s3" is the first lever to reach for when RDS is the
   # bottleneck. It reuses the bucket and Pod Identity role the module already
-  # creates for binary data, so nothing else changes. Read the execution data
-  # section of the root README first: it needs n8n >= 2.27 and an Enterprise
+  # creates for binary data, so nothing else changes. Read docs/execution-data-s3.md first: it needs n8n >= 2.27 and an Enterprise
   # license, it does not backfill, and it changes the durability posture of
   # execution history.
   n8n_execution_data_storage_mode = var.n8n_execution_data_storage_mode
@@ -178,8 +177,7 @@ module "n8n" {
   # across the 5-worker floor regardless of the setting). Not re-run on
   # 2.0.0-rc.1 or any later chart 2.x. Raise it
   # only if most workflows wait on slow external calls instead. See this
-  # example's README → "Worker concurrency benchmark" for the full sweep
-  # and the live-scaling A/B against the old chart-1.x effective value.
+  # example's README, "Worker concurrency".
 
   # 7-day pruning keeps the execution_entity table at a manageable size without
   # losing useful debugging history. Caveat for sustained high rates: n8n's

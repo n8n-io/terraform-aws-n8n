@@ -1,83 +1,58 @@
 # Cloudflare DNS example
 
-End-to-end deployment of the `terraform-aws-n8n` module, including the VPC it depends on, using Cloudflare for DNS and ACM certificate validation. Use this example when your domain is managed in Cloudflare rather than Route53.
-
-## What it creates
-
-- VPC with public and private subnets across two AZs, NAT gateway, EKS/ALB subnet tags (via `terraform-aws-modules/vpc/aws`)
-- Everything the `terraform-aws-n8n` module creates: the ACM certificate (DNS-validated via Cloudflare), the CNAME record for `n8n_domain` pointing at the ALB, EKS cluster, managed node group, RDS PostgreSQL, ElastiCache Redis, S3 bucket, AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA, and the n8n Helm release
+The same deployment as [`small`](../small/README.md), for a domain hosted in Cloudflare. The example issues the ACM certificate, validates it with Cloudflare DNS records, and creates the CNAME for `n8n_domain`.
 
 ## Prerequisites
 
-- A Cloudflare zone for the parent domain (e.g. `example.com` if `n8n_domain = n8n.example.com`). Note the **Zone ID** from the Overview page in the Cloudflare dashboard.
-- A Cloudflare API token with **Zone:DNS:Edit** permission scoped to that zone. Create one at https://dash.cloudflare.com/profile/api-tokens.
+- An n8n license key, as for `small`.
+- A Cloudflare zone for the parent domain, and its zone ID (on the zone's Overview page).
+- A Cloudflare API token with **Zone:DNS:Edit** permission on that zone. Create one at <https://dash.cloudflare.com/profile/api-tokens>.
 
 ## Apply
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars and set n8n_domain, cloudflare_zone_id,
-# cloudflare_api_token, and n8n_license_key
+# Edit terraform.tfvars: set n8n_domain, cloudflare_zone_id,
+# cloudflare_api_token and n8n_license_key
 
 terraform init
 terraform apply -compact-warnings
 ```
 
-Terraform provisions the VPC, issues the ACM certificate (validating it automatically via Cloudflare DNS records), stands up EKS and everything on top, and creates the CNAME pointing `n8n_domain` at the ALB. Allow ~5 minutes after apply for the ALB to become reachable.
+The load balancer takes about five minutes to become reachable after the apply finishes.
 
-## Cloudflare proxy
+## Use the Cloudflare proxy
 
-The CNAME record is created with `proxied = false` by default so that ACM certificate renewal and ALB health checks work without Cloudflare-specific configuration. To route traffic through Cloudflare's proxy (for DDoS protection and CDN), set `proxied = true` on `cloudflare_record.n8n_cname` in `dns.tf` **and** set your Cloudflare SSL/TLS mode to **Full (strict)**.
+The CNAME is created with `proxied = false`. To route traffic through Cloudflare's proxy:
 
-Cloudflare's proxy adds its own `X-Forwarded-For` entry, so with `proxied = true` also set `n8n_proxy_hops = 2`. With the default of 1, n8n records Cloudflare's edge IPs as the client IPs. Restrict the ALB to [Cloudflare's published IP ranges](https://www.cloudflare.com/ips/) as well, with the module's `alb_inbound_cidrs` input, which this example does not pass through (add it in `main.tf`). Otherwise a caller that reaches the ALB directly can forge `X-Forwarded-For` and spoof its client IP. See the [TLS proxy guide](../../docs/tls-proxy.md).
+1. Set `proxied = true` on `cloudflare_record.n8n_cname` in `dns.tf`.
+2. Set the zone's SSL/TLS mode to **Full (strict)**.
+3. Set `n8n_proxy_hops = 2`. Cloudflare adds its own `X-Forwarded-For` entry, and with the default of 1, n8n records Cloudflare's addresses as the client IPs.
+4. Pass the module's `alb_inbound_cidrs` input in `main.tf`, set to [Cloudflare's IP ranges](https://www.cloudflare.com/ips/). Otherwise a caller that reaches the load balancer directly can forge its client IP.
 
-## Multiple hostnames
+See [docs/tls-proxy.md](../../docs/tls-proxy.md).
 
-This example issues its own single-Common-Name ACM certificate in `dns.tf`
-and does not pass through the module's `n8n_additional_domains` input. That
-input only reaches the certificate on the module's own Route 53 issuance
-path (`route53_zone_id` set): with this example's caller-supplied
-`certificate_arn`, the module cannot add subject alternative names to a
-certificate it did not issue, and its `dns.tf` warns if you try. If n8n
-needs to answer on more than one hostname, use `examples/small` (Route 53),
-or extend this example: request a certificate in `dns.tf` whose subject
-alternative names cover every hostname, widen the `for_each` on
-`cloudflare_record.cert_validation` from `toset([var.n8n_domain])` to the
-full static set of names so every name gets a validation record (keep the
-lookup keyed by domain name; iterating `domain_validation_options` directly
-fails at plan because its keys are unknown, as the comment in `dns.tf`
-explains), add a CNAME per hostname, and pass the extra names through to
-the module's `n8n_additional_domains`, which adds the Ingress rules. The module's
-plan-time warning still fires in that setup because it cannot inspect the
-certificate you supplied; it is safe to ignore once the names match.
+## Serve more than one hostname
 
-## Post-deployment
+This example issues a certificate for `n8n_domain` only and does not pass `n8n_additional_domains` to the module. To add hostnames, either use `small` on Route 53, or extend this example:
 
-See [../../docs/post-deployment.md](../../docs/post-deployment.md) for activating your n8n Enterprise license.
+1. In `dns.tf`, request a certificate whose subject alternative names cover every hostname.
+2. Widen the `for_each` on `cloudflare_record.cert_validation` from `toset([var.n8n_domain])` to the full set of names. Keep it keyed by domain name.
+3. Add a CNAME for each hostname.
+4. Pass the extra names to the module's `n8n_additional_domains`, which adds the Ingress rules.
 
-## Teardown
+The plan then warns that the module cannot check the certificate you supplied. Ignore the warning once the names match.
 
-```bash
-terraform destroy
-```
+## After apply and teardown
+
+Follow [After apply](../small/README.md#after-apply) and [Teardown](../small/README.md#teardown) in `small`.
 
 ## Production considerations
 
-This example is a reference deployment optimized for clean `apply` / `destroy` cycles during evaluation. The module ships with teardown-friendly defaults that you should review before promoting to production:
+The same as [`small`](../small/README.md#production-considerations). This example passes the same inputs through.
 
-| Module input | Current default | Production |
-|---|---|---|
-| `db_backup_retention_period` | `7` | Match your RPO (up to 35 days) |
-| `db_deletion_protection` | `false` | `true` |
-| `db_skip_final_snapshot` | `true` | `false`, plus set `db_final_snapshot_identifier` |
-| `db_delete_automated_backups` | `true` | `false` |
-| `s3_force_destroy` | `true` | `false` |
+## Reference
 
-These inputs are passed straight through to the module; set them in `terraform.tfvars` (or via any other variable source) to override the defaults. They no longer require wrapping or forking the module.
-
-See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the module-level settings elsewhere in the root module that are fixed at the first `terraform apply`.
-
-<!-- The block below is auto-generated by terraform-docs. Run `terraform-docs markdown table --output-file README.md --output-mode inject .` to refresh it. -->
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
@@ -129,7 +104,7 @@ See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the
 | <a name="input_db_skip_final_snapshot"></a> [db\_skip\_final\_snapshot](#input\_db\_skip\_final\_snapshot) | Passed to the module's db\_skip\_final\_snapshot. Leave null (the default) to use the module's teardown-friendly default of true. | `bool` | `null` | no |
 | <a name="input_n8n_custom_extensions_path"></a> [n8n\_custom\_extensions\_path](#input\_n8n\_custom\_extensions\_path) | Absolute path inside the n8n container that n8n scans for custom nodes at startup (e.g. "/opt/n8n-nodes"). Maps to N8N\_CUSTOM\_EXTENSIONS, and is set on main, worker and webhook processor pods alike. Set this alongside n8n\_image\_repository when the custom image bakes community packages in: since n8n 1.0 the loader no longer reads the image's global node\_modules, so a plain npm install into the image is never scanned and the packages ship but never load. Nodes found here register under the package name CUSTOM, so a node installed from npm as n8n-nodes-example.myNode becomes CUSTOM.myNode and existing workflows referencing the npm-qualified type will not resolve. Leave null (the default) to omit the env var. | `string` | `null` | no |
 | <a name="input_n8n_domain"></a> [n8n\_domain](#input\_n8n\_domain) | Fully-qualified domain name for n8n (e.g. n8n.example.com). Must be a subdomain of the zone identified by cloudflare\_zone\_id, and 64 characters or fewer: this example uses it as the Common Name of the ACM certificate it issues, which RFC 5280 caps at 64 octets. | `string` | n/a | yes |
-| <a name="input_n8n_execution_data_storage_mode"></a> [n8n\_execution\_data\_storage\_mode](#input\_n8n\_execution\_data\_storage\_mode) | Where n8n stores the data of each new execution. Passed to the module's n8n\_execution\_data\_storage\_mode. "database" keeps execution data in PostgreSQL; "s3" offloads it to the S3 bucket the module already creates for binary data. This example runs the module's default database (db.t3.small on 50 GB of gp2, a 150 IOPS baseline), which has the least room of any sizing this module ships to absorb execution-data growth, so reaching for this is often cheaper than resizing the database. Requires n8n >= 2.27 (pin n8n\_image\_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read the execution data section of the root README before enabling it, in particular the durability trade-off and the S3 lifecycle constraint. | `string` | `"database"` | no |
+| <a name="input_n8n_execution_data_storage_mode"></a> [n8n\_execution\_data\_storage\_mode](#input\_n8n\_execution\_data\_storage\_mode) | Where n8n stores the data of each new execution. Passed to the module's n8n\_execution\_data\_storage\_mode. "database" keeps execution data in PostgreSQL; "s3" offloads it to the S3 bucket the module already creates for binary data. This example runs the module's default database (db.t3.small on 50 GB of gp2, a 150 IOPS baseline), which has the least room of any sizing this module ships to absorb execution-data growth, so reaching for this is often cheaper than resizing the database. Requires n8n >= 2.27 (pin n8n\_image\_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read docs/execution-data-s3.md before enabling it, in particular the durability trade-off and the S3 lifecycle constraint. | `string` | `"database"` | no |
 | <a name="input_n8n_extra_ca_pem"></a> [n8n\_extra\_ca\_pem](#input\_n8n\_extra\_ca\_pem) | Passed to the module's n8n\_extra\_ca\_pem: PEM CA certificate(s) trusted by the main, worker and webhook-processor pods for outbound TLS, for a TLS-inspecting egress proxy or a private CA; task-runner sidecars are not covered. Certificates only, never a private key. Leave null (the default) to add none. See [TLS proxy guide](../../docs/tls-proxy.md). | `string` | `null` | no |
 | <a name="input_n8n_extra_env"></a> [n8n\_extra\_env](#input\_n8n\_extra\_env) | Passed to the module's n8n\_extra\_env: extra environment variables for the n8n containers on every role (main, worker, webhook processor), not the task runner sidecars, e.g. HTTP\_PROXY, HTTPS\_PROXY and NO\_PROXY for an egress proxy. The module rejects names it manages. Values are stored in plaintext in Terraform state and the Helm release, so never embed credentials in a proxy URL (http://user:pass@proxy). See [TLS proxy guide](../../docs/tls-proxy.md). | <pre>list(object({<br/>    name  = string<br/>    value = string<br/>  }))</pre> | `[]` | no |
 | <a name="input_n8n_image_pull_secrets"></a> [n8n\_image\_pull\_secrets](#input\_n8n\_image\_pull\_secrets) | Names of existing Kubernetes secrets of type kubernetes.io/dockerconfigjson, in the n8n namespace, that the pods authenticate to their image registry with. Leave empty (the default) unless n8n\_image\_repository points somewhere the node group's IAM role cannot already reach: a public registry and an ECR repository in this account both pull without credentials. Setting it hands ownership of the n8n ServiceAccount from the Helm chart to the module, which is how the module delivers the secrets to the pods, rather than through the chart's own top-level imagePullSecrets value, which the module leaves unset. Create and rotate the secrets yourself; the module takes names, not credentials, so none of them land in Terraform state. Cross-account ECR is the exception and should not use this: its authorization tokens expire after 12 hours, so add the node group role to the source repository's policy instead. | `list(string)` | `[]` | no |

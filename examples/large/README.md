@@ -1,132 +1,117 @@
-# n8n on AWS — Large Deployment
+# Large example
 
-Production-grade n8n for **~50–60M executions per day** (~580–700 req/s average). Measured on a pre-release chart 2.0 build (the n8n-io/n8n-hosting#250 tree, before `2.0.0-rc.1` was published; not re-run on `2.0.0-rc.1` or on chart `2.0.0` with n8n 3.x) with a light synthetic workflow, this configuration sustains about 900–1,000 req/s (error rate under 0.1%, p95 under 2 s); beyond that Aurora backends convoy on a Postgres-internal buffer-page lock (see the PgBouncer row below). That 900–1,000 req/s range is itself a noisy, bistable transition zone rather than a hard ceiling — identical reruns at 1,000 req/s have both passed cleanly and collapsed into the same lock convoy — so treat it, and the ~1,000 req/s upper bound it implies, as unreliable near the edge. Heavier real workflows sustain less, so treat ~1,000 req/s as an upper bound, not a promise, and peaks well above it (the 2,400 req/s this example used to claim) are not supported.
+A production deployment sized for about 50 to 60 million executions a day (580 to 700 requests per second on average). It differs from [`small`](../small/README.md) in more than size: it runs Aurora PostgreSQL behind PgBouncer in place of the module's RDS instance, uses larger subnets, and tunes the VPC CNI.
 
-> **Aurora support scope:** n8n does not officially support Amazon Aurora PostgreSQL or other Postgres-compatible derivatives. This example is kept for its I/O-Optimized throughput characteristics (see below), but Aurora is not tested or certified by n8n, and issues that reproduce only on Aurora are outside official support scope. If that matters for your deployment, use the module-managed RDS instance (`create_database = true`) instead, sized for your throughput tier.
+> **n8n does not officially support Aurora.** n8n does not test or certify Aurora PostgreSQL, and problems that only occur on Aurora are outside official support. If that matters to you, use the module's RDS instance (`create_database = true`) sized for your load.
 
-## Architecture
-
-```
-Route 53 (alias A-record)
-    └─► ALB (AWS LBC) ──► EKS (10–50 × m7i.4xlarge)
-                               ├─► n8n main pods (HPA, min=6 / max=60)
-                               ├─► n8n webhook processors (HPA, min=30 / max=80)
-                               └─► n8n workers (KEDA, min=20 / max=320)
-                                        ├─► PgBouncer (8 replicas, transaction mode)
-                                        │        └─► Aurora PostgreSQL (writer + reader)
-                                        └─► ElastiCache Redis cache.r6g.2xlarge
+```text
+Route 53 ─► ALB ─► EKS (10 to 50 × m7i.4xlarge)
+                    ├─ n8n main pods          (6 to 60)
+                    ├─ n8n webhook processors (30 to 80)
+                    └─ n8n workers            (20 to 320, scaled by KEDA)
+                         ├─ PgBouncer (8 replicas, transaction mode)
+                         │    └─ Aurora PostgreSQL (writer + reader)
+                         └─ ElastiCache Redis cache.r6g.2xlarge
 ```
 
-## Key sizing decisions
+## Capacity
 
-| Resource | Value | Rationale |
-|---|---|---|
-| Node type | m7i.4xlarge (16 vCPU, 64 GB) | x86_64 required with AL2023_x86_64_STANDARD AMI; Graviton requires separate AMI type |
-| Node count | desired=10, min=10, max=50 | Warm floor of 10. The ~1,000 req/s benchmark ceiling used 20–23 nodes, so 50 max is headroom for heavier workflows, not a requirement of the measured peak |
-| Node disk | 100 GiB root volume (`node_disk_size`) | The EKS default of 20 GiB filled fleet-wide under image plus execution-data churn on this deployment class and evicted every pod on the node group; that incident is what motivated the module input |
-| VPC private subnets | 2× /20 (4,094 IPs each) | /24s exhausted by default VPC CNI warm-IP pools at 20+ large nodes |
-| VPC CNI tuning | WARM_ENI_TARGET=0, WARM_IP_TARGET=2 | Reduces pre-warmed IPs from ~2,400 to 20 across 10 nodes |
-| Database | Aurora PostgreSQL I/O-Optimized | Removes IOPS ceiling; 14,000–15,000 TPS sustained vs ~600 req/s ceiling on RDS gp3 |
-| Aurora instances | 1 writer + 1 reader | Automatic failover; reader offloads reporting queries |
-| PgBouncer | 8 replicas, transaction mode, `limits.cpu=1000m` | ~9,200 potential client connections at the pod ceilings (80 webhook + 320 worker + 60 main, pool_size=20) against a 24,000 budget (`MAX_CLIENT_CONN=3000` x 8). Transaction mode confirmed compatible with n8n TypeORM. The originally-shipped 4 replicas at `limits.cpu=500m` pegged 96-100% CPU (via `kubectl top`) around 700-1,000 exec/s — PgBouncer is single-threaded (no SO_REUSEPORT multi-process support in the deployed edoburu image), so that was a self-imposed ceiling, not Aurora's. Doubling to 8 x 1000m raised the clean ceiling (error rate <0.1%, p95 <2s) to ~900-1,000 req/s, where the limiter becomes Postgres buffer-page lock contention on the Aurora writer rather than PgBouncer. See `pgbouncer.tf` for the per-replica CPU source and the lock-convoy diagnosis, and the intro paragraph above for the bistability evidence (identical reruns at 1,000 req/s both passing cleanly and collapsing into the lock convoy) |
-| DB pool per pod | `db_postgresdb_pool_size = 20` | Shipped as 5 and measured failing under burst: pool acquisition backlogged to 33-54 pending per pod (2-14 s acquires), n8n's DB health-check ping races the same pool and times out, and the pod misdiagnoses a healthy database as dead, silently 503ing every request (91 of 160 webhook pods, roughly two thirds of requests, Aurora and PgBouncer idle). Pool 20 plus `DB_PING_TIMEOUT_MS=20000` eliminated it |
-| Redis | cache.r6g.2xlarge | Headroom sizing, not this tier's limiter: a no-op webhook benchmark (no queue or DB work) hit a hard ceiling of 869 req/s on cache.r6g.large and 897-906 req/s on 2xlarge with no other change. At this tier's actual measured ~900–1,000 req/s ceiling (synthetic I/O workflow; see the PgBouncer row), Redis stayed at ~43-60% CPU — well under that no-op ceiling and not the limiter there; Postgres buffer-page lock contention is the limiter at that ceiling instead |
-| Main pods | min=6, max=60 | Mains serve the editor and REST API only, not webhooks or manual executions, so the ceiling tracks concurrent users rather than executions/day; 10× the module default. Floor of 6 keeps warm editor/API capacity, since n8n pods take tens of seconds to boot |
-| Webhook pods | min=30, max=80 | Floor of 30 is warm and handles 500 concurrent VUs cleanly. 80 is a deliberate tier default, not this tier's throughput cap: at the measured ~900–1,000 req/s ceiling webhook pods averaged ~11 exec/s each at about 40% CPU, well under saturation. One run that raised the max to 160 cut the error rate at a fixed 1,250 req/s offered rate, but webhook CPU stayed around 40% throughout — it did not fix the underlying latency collapse, because the cap is an Aurora buffer-page lock convoy (the Postgres lock contention in `pgbouncer.tf`), not webhook pod capacity. The earlier "10 pods saturated at ~960 req/s" figure came from a no-op webhook benchmark and was not reproduced with a workflow that crosses the queue |
-| Worker pods | min=20, max=320 | At the measured ceiling workers averaged ~2.8 exec/s each on the synthetic I/O workflow; the 587 req/s endurance headline on the representative real workflow ran at 320 workers (~1.8 exec/s per worker). Throughput at this tier scales in worker pod count, not per-pod CPU. The previous ceiling of 160 was never observed reaching the tier's target on a real workload |
-| Worker concurrency | 10 | Measured flat (~340-410 exec/s) across 10/20/40/100 at a fixed worker count: each worker pod is CPU-bound at its 1-vCPU limit, not slot-bound, so raising concurrency buys no throughput. 10 keeps the backlog in `bull:jobs:wait`, where a newly scaled worker can claim it (at >=40 it stayed at 0 and the backlog sat in workers' active slots; KEDA still scaled on `bull:jobs:active`, but new workers could not take those claimed jobs), and keeps p99 near 1.9s (vs 7s+ at 100). An A/B at this tier's real KEDA bounds confirmed the old effective value (unset, limit=2000) crashes load generators and destabilizes PgBouncer under an identical ramp that 10 completes cleanly |
-| Execution concurrency limit | -1 (unset) | Left at the module default so `n8n_worker_concurrency` governs; setting this instead is what silently ran the 1.x chart at the old 2,000 effective value, since the limit wins over the flag whenever both apply |
-| Pruning | 24h / 5M records | These values set what the pruner is allowed to reclaim, but they cannot bound table growth at this tier: n8n's hard deletion runs at a hardcoded ceiling of 100 executions/s (~8.6M/day, leader-only), and this tier sustains multiples of that. Plan for net `execution_entity` growth at any sustained completion rate above ~100/s |
-| Webhook memory | 4 Gi limit / 1 Gi request | 2 Gi caused memory-pressure 503s under 500 VU load; 4 Gi halved failure rate |
+In load tests with a light synthetic workflow, this configuration sustained about 900 to 1,000 requests per second with an error rate under 0.1% and p95 latency under 2 seconds. Results near 1,000 were not repeatable, and the limit there is lock contention inside the Aurora writer. Treat 1,000 requests per second as an upper bound. Real workflows are heavier and sustain less.
 
-## Estimated cost (us-east-1, on-demand)
+## Sizing
 
-| Resource | Monthly |
-|---|---|
-| EKS nodes (10 × m7i.4xlarge, desired) | ~$5,887 |
-| EKS nodes (50 × m7i.4xlarge, at max) | ~$29,434 |
-| Aurora writer db.r6g.8xlarge | ~$5,606 |
-| Aurora reader db.r6g.8xlarge | ~$5,606 |
-| ElastiCache cache.r6g.2xlarge | ~$480 |
+| Resource | Value | Why |
+| --- | --- | --- |
+| Nodes | `m7i.4xlarge`, 10 to 50 | The load tests used 20 to 23 nodes. The maximum of 50 is headroom for heavier workflows |
+| Node disk | 100 GiB | The 20 GiB EKS default fills up with images and execution data at this scale |
+| Private subnets | 2 × /20 | /24 subnets run out of IP addresses at 20 or more large nodes |
+| VPC CNI | `WARM_ENI_TARGET=0`, `WARM_IP_TARGET=2` | Stops each node reserving a full network interface of spare IPs |
+| Database | Aurora PostgreSQL I/O-Optimized, 1 writer and 1 reader | No IOPS ceiling, and automatic failover |
+| PgBouncer | 8 replicas, 1 vCPU each, transaction mode | PgBouncer is single-threaded, so add replicas, not CPU |
+| Database pool per pod | `db_postgresdb_pool_size = 20` | A smaller pool backs up under bursts and n8n reports the database as down |
+| Redis | `cache.r6g.2xlarge` | Headroom. Redis is not the limit at this tier |
+| Main pods | 6 to 60 | Mains serve the editor and API only |
+| Webhook pods | 30 to 80 | |
+| Worker pods | 20 to 320 | Throughput at this tier scales with the number of workers |
+| Worker concurrency | 10 | Workers are CPU-bound at 1 vCPU. Higher values add latency, not throughput |
+| Pruning | 24 hours or 5 million executions | See the note below |
+| Webhook memory | 1 Gi request, 4 Gi limit | 2 Gi caused out-of-memory errors under load |
+
+n8n deletes pruned executions at a fixed 100 per second, about 8.6 million a day. This tier completes executions faster than that, so plan for the execution tables to grow.
+
+## Estimated cost
+
+On-demand prices in `us-east-1`:
+
+| Resource | Per month |
+| --- | --- |
+| EKS nodes (10 × `m7i.4xlarge`) | ~$5,887 |
+| Aurora writer `db.r6g.8xlarge` | ~$5,606 |
+| Aurora reader `db.r6g.8xlarge` | ~$5,606 |
+| ElastiCache `cache.r6g.2xlarge` | ~$480 |
 | EKS control plane | ~$73 |
-| NAT Gateways (2× HA) | ~$70 |
-| **Total (10 nodes steady-state)** | **~$17,700** |
-| **Total (50 nodes peak)** | **~$41,300** |
+| NAT gateways (2) | ~$70 |
+| **Total at 10 nodes** | **~$17,700** |
+| **Total at 50 nodes** | **~$41,300** |
 
-1-year Reserved Instances reduce compute ~35%. If load is concentrated in business hours, KEDA/HPA autoscaling (rather than fixed min=desired) reduces average node spend by 30–40%.
+One-year reserved instances cut the compute cost by about 35%.
 
-## Apply order
+## Prerequisites
 
-Aurora must be provisioned before n8n starts — n8n pods attempt a database connection on startup. The `depends_on = [aws_rds_cluster_instance.writer]` in `main.tf` enforces this within a single `terraform apply`.
+The same as [`small`](../small/README.md#prerequisites).
+
+## Apply
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your values
+# Edit terraform.tfvars: set n8n_domain, route53_zone_id and n8n_license_key
 
 terraform init
-terraform apply -compact-warnings   # ~30 min: Aurora provisioning dominates
+terraform apply -compact-warnings
 ```
 
-After apply, retrieve credentials:
+The apply takes about 30 minutes. Most of that is Aurora.
 
-```bash
-terraform output -raw db_password
-terraform output -raw n8n_encryption_key
-```
+## After apply
 
-Configure kubectl:
+Follow [After apply](../small/README.md#after-apply) in `small`.
+
+To use `kubectl` against the cluster:
 
 ```bash
 $(terraform output -raw kubectl_config_command)
 ```
 
-## Operational notes
+## Troubleshooting
 
-**Before each benchmark or high-load test:**
+If pods keep logging `Database is not ready!` after a configuration change:
+
+1. Restart PgBouncer to drop stale Aurora connections: `kubectl rollout restart deployment/pgbouncer -n <namespace>`.
+2. If that does not help, scale every n8n Deployment to 0, wait until Aurora shows fewer than 10 connections, and scale back up.
+
+Before a load test, restart the n8n and PgBouncer Deployments and wait for Aurora's connection count to settle, so the test starts from clean connection pools.
+
+## Teardown
+
 ```bash
-NS=$(terraform output -raw namespace)
-
-# 1. Flush Redis (stale Bull state causes worker errors after pod restarts)
-kubectl run redis-flush --rm -it --restart=Never --image=redis:7-alpine -n "$NS" \
-  -- redis-cli -h <redis-host> FLUSHALL
-
-# 2. Restart all pods for clean connection pools
-kubectl rollout restart deployment/n8n-worker deployment/n8n-webhook-processor \
-  deployment/n8n-main deployment/pgbouncer -n "$NS"
-kubectl rollout status deployment/n8n-worker deployment/n8n-webhook-processor \
-  deployment/n8n-main deployment/pgbouncer -n "$NS" --timeout=300s
-
-# 3. Wait for Aurora active connections to return to baseline before starting load
+terraform destroy
 ```
 
-**If "Database is not ready!" errors persist after config changes:**
-1. Check for stale Bull jobs: flush all `bull:*` Redis keys.
-2. Restart PgBouncer once (`kubectl rollout restart deployment/pgbouncer`) to drop ghost Aurora connections.
-3. If still stuck: scale all n8n pods to 0, wait for Aurora to show <10 connections, then scale back up.
-
-**KMS key after `terraform destroy`:**
-
-The Aurora cluster's CMK (`alias/${cluster_name}-aurora-<auto-generated suffix>`) enters a mandatory 7-day `PendingDeletion` window on `terraform destroy`. The key continues to bill ~$0.03/day during the window — negligible (~$0.21 per cycle), but the keys accumulate in the AWS console if you cycle `apply`/`destroy` repeatedly. Because the alias uses `name_prefix`, the alias name is unique per apply: **re-applying with the same `cluster_name` works immediately** without waiting for the window to expire or running `cancel-key-deletion` workarounds.
-
-**Upgrading from a pre-CMK apply.** If you applied an earlier revision of this example (before this PR) where the Aurora cluster was created with `storage_encrypted = true` plus the AWS-managed `aws/rds` key, the first `terraform plan` after pulling this change will show `aws_rds_cluster.n8n` being **destroyed and recreated**. Aurora does not support re-encryption in place — snapshot the cluster first if you need to preserve data, then restore from the snapshot post-apply.
+The Aurora cluster's KMS key stays in `PendingDeletion` for 7 days after the destroy. You can apply again with the same `cluster_name` straight away, because each apply creates a new key alias.
 
 ## Production considerations
 
-This example is a reference deployment optimized for clean `apply` / `destroy` cycles during evaluation and load testing. Before promoting it to production, review and flip the teardown-friendly defaults baked into both this example and the underlying module:
+The defaults let `terraform destroy` remove everything, including data. Change these before you run production workloads:
 
-| Where | Setting | Current | Production |
-|---|---|---|---|
-| `examples/large/aurora.tf` | `aws_rds_cluster.n8n.deletion_protection` | `false` | `true` |
-| `examples/large/aurora.tf` | `aws_rds_cluster.n8n.skip_final_snapshot` | `true` | `false`, plus set `final_snapshot_identifier` |
-| `examples/large/variables.tf` | `s3_force_destroy` (passed through to the module) | `true` | `false` |
+| Where | Setting | Default | Production |
+| --- | --- | --- | --- |
+| `aurora.tf` | `deletion_protection` on `aws_rds_cluster.n8n` | `false` | `true` |
+| `aurora.tf` | `skip_final_snapshot` on `aws_rds_cluster.n8n` | `true` | `false`, and set `final_snapshot_identifier` |
+| `terraform.tfvars` | `s3_force_destroy` | `true` | `false` |
 
-The module's `db_deletion_protection`, `db_skip_final_snapshot`, `db_final_snapshot_identifier` and `db_delete_automated_backups` inputs do not apply here: this example sets `create_database = false`, so the module manages no RDS instance and setting them only raises the `rds_tuning_requires_module_managed_database` warning. Configure the equivalent arguments on `aws_rds_cluster.n8n` in `aurora.tf` instead, as the first two rows show. `s3_force_destroy` does apply, since the module still owns the bucket, and is exposed as this example's own variable so it can be set in `terraform.tfvars`.
+The module's `db_deletion_protection`, `db_skip_final_snapshot`, `db_final_snapshot_identifier` and `db_delete_automated_backups` inputs have no effect here, because the module does not manage the database. Set the equivalent arguments in `aurora.tf`. When you turn on `deletion_protection`, also remove the `checkov:skip=CKV_AWS_139` comment on the cluster.
 
-The Aurora cluster also carries a `# checkov:skip=CKV_AWS_139` annotation that should be removed once `deletion_protection = true` is set. The annotation exists specifically because flipping the default would break this example's documented `terraform destroy` flow, not because the underlying check is wrong.
-
-**Upgrading to chart `1.13.0` can interrupt workers.** This example runs a worker floor of 20. The first upgrade to n8n chart `1.13.0` (the module default from this release) resets the worker Deployment's desired count to 1 before KEDA scales it back, and executions still running on terminated pods when their shutdown window ends can be interrupted. Upgrade in a low-traffic window and let running work drain first; see [Upgrading n8n](../../docs/upgrading-n8n.md#moving-from-chart-1120-to-1130).
-
-See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the module-level settings (EKS cluster name and subnet removal, the node group's instance type and disk size, ElastiCache topology and encryption, the ALB scheme, S3 bucket name and encryption, and the n8n encryption key) that are fixed or constrained after the first `terraform apply`. The RDS rows there do not apply, because this example sets `create_database = false`. The Aurora cluster in `aurora.tf` is created by this example, not by the module, so that page does not cover its create-time constraints.
+Some settings cannot change after the first apply. Read [docs/build-time-decisions.md](../../docs/build-time-decisions.md) first. Its RDS rows do not apply to this example.
 
 ## Reference
 
@@ -194,7 +179,7 @@ See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the
 | <a name="input_cluster_name"></a> [cluster\_name](#input\_cluster\_name) | Name for the EKS cluster. Keep to 14 characters or fewer — the module derives an ElastiCache cluster ID of `<cluster_name>-redis`, and AWS caps ElastiCache IDs at 20 chars. Use only lowercase letters, digits and hyphens: the name is also used for the EKS cluster, which does not accept periods, and in the S3 bucket name `n8n-<cluster_name>-<id>`, which does not accept uppercase letters or underscores. The module rejects uppercase letters and underscores at plan time. | `string` | `"n8n-large"` | no |
 | <a name="input_n8n_custom_extensions_path"></a> [n8n\_custom\_extensions\_path](#input\_n8n\_custom\_extensions\_path) | Absolute path inside the n8n container that n8n scans for custom nodes at startup (e.g. "/opt/n8n-nodes"). Maps to N8N\_CUSTOM\_EXTENSIONS, and is set on main, worker and webhook processor pods alike. Set this alongside n8n\_image\_repository when the custom image bakes community packages in: since n8n 1.0 the loader no longer reads the image's global node\_modules, so a plain npm install into the image is never scanned and the packages ship but never load. Nodes found here register under the package name CUSTOM, so a node installed from npm as n8n-nodes-example.myNode becomes CUSTOM.myNode and existing workflows referencing the npm-qualified type will not resolve. Leave null (the default) to omit the env var. | `string` | `null` | no |
 | <a name="input_n8n_domain"></a> [n8n\_domain](#input\_n8n\_domain) | Fully-qualified domain name for n8n (e.g. n8n.example.com). The parent zone must either be hosted in Route53 (pass its ID via route53\_zone\_id) or covered by a pre-validated ACM certificate (pass its ARN via certificate\_arn). | `string` | n/a | yes |
-| <a name="input_n8n_execution_data_storage_mode"></a> [n8n\_execution\_data\_storage\_mode](#input\_n8n\_execution\_data\_storage\_mode) | Where n8n stores the data of each new execution. Passed to the module's n8n\_execution\_data\_storage\_mode. "database" keeps execution data in PostgreSQL; "s3" offloads it to the S3 bucket the module already creates for binary data, which is the main lever for relieving write pressure on the database at this tier's volume. Requires n8n >= 2.27 (pin n8n\_image\_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read the execution data section of the root README before enabling it, in particular the durability trade-off and the S3 lifecycle constraint. | `string` | `"database"` | no |
+| <a name="input_n8n_execution_data_storage_mode"></a> [n8n\_execution\_data\_storage\_mode](#input\_n8n\_execution\_data\_storage\_mode) | Where n8n stores the data of each new execution. Passed to the module's n8n\_execution\_data\_storage\_mode. "database" keeps execution data in PostgreSQL; "s3" offloads it to the S3 bucket the module already creates for binary data, which is the main lever for relieving write pressure on the database at this tier's volume. Requires n8n >= 2.27 (pin n8n\_image\_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read docs/execution-data-s3.md before enabling it, in particular the durability trade-off and the S3 lifecycle constraint. | `string` | `"database"` | no |
 | <a name="input_n8n_extra_ca_pem"></a> [n8n\_extra\_ca\_pem](#input\_n8n\_extra\_ca\_pem) | Passed to the module's n8n\_extra\_ca\_pem: PEM CA certificate(s) trusted by the main, worker and webhook-processor pods for outbound TLS, for a TLS-inspecting egress proxy or a private CA; task-runner sidecars are not covered. Certificates only, never a private key. Leave null (the default) to add none. See [TLS proxy guide](../../docs/tls-proxy.md). | `string` | `null` | no |
 | <a name="input_n8n_extra_env"></a> [n8n\_extra\_env](#input\_n8n\_extra\_env) | Passed to the module's n8n\_extra\_env: extra environment variables for the n8n containers on every role (main, worker, webhook processor), not the task runner sidecars, e.g. HTTP\_PROXY, HTTPS\_PROXY and NO\_PROXY for an egress proxy. The module rejects names it manages. Values are stored in plaintext in Terraform state and the Helm release, so never embed credentials in a proxy URL (http://user:pass@proxy). See [TLS proxy guide](../../docs/tls-proxy.md). | <pre>list(object({<br/>    name  = string<br/>    value = string<br/>  }))</pre> | `[]` | no |
 | <a name="input_n8n_image_pull_secrets"></a> [n8n\_image\_pull\_secrets](#input\_n8n\_image\_pull\_secrets) | Names of existing Kubernetes secrets of type kubernetes.io/dockerconfigjson, in the n8n namespace, that the pods authenticate to their image registry with. Leave empty (the default) unless n8n\_image\_repository points somewhere the node group's IAM role cannot already reach: a public registry and an ECR repository in this account both pull without credentials. Setting it hands ownership of the n8n ServiceAccount from the Helm chart to the module, which is how the module delivers the secrets to the pods, rather than through the chart's own top-level imagePullSecrets value, which the module leaves unset. Create and rotate the secrets yourself; the module takes names, not credentials, so none of them land in Terraform state. Cross-account ECR is the exception and should not use this: its authorization tokens expire after 12 hours, so add the node group role to the source repository's policy instead. | `list(string)` | `[]` | no |

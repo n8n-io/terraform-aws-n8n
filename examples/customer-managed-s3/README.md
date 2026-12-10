@@ -1,64 +1,53 @@
 # Customer-managed S3 bucket example
 
-Points `terraform-aws-n8n` at an S3 bucket it does not own, instead of letting it create one.
+The same deployment as [`small`](../small/README.md), except that n8n stores its files in a bucket the module does not create (`create_s3_bucket = false`). Use it as a reference when the bucket must be one your organization already manages, for example for its lifecycle policy, replication or naming rules.
 
-Use this when binary storage (and optionally execution data) needs to land in a bucket your organization already manages, for example one with an existing lifecycle policy, replication configuration, or compliance-mandated bucket naming convention this module doesn't drive.
+See [docs/customer-managed-infrastructure.md](../../docs/customer-managed-infrastructure.md) for the inputs.
 
 ## What it creates
 
-This example is two things layered together:
+- A stand-in for your existing bucket, in the "Customer-managed S3 bucket (stand-in)" section of `main.tf`: an S3 bucket with a public-access block and SSE-S3 encryption.
+- Everything `small` creates except the bucket. The module grants the n8n pods access to the stand-in through its IAM role and Pod Identity.
 
-1. **A stand-in for infrastructure a customer already has.** `main.tf`'s "Customer-managed S3 bucket (stand-in)" section provisions an `aws_s3_bucket`, with its own public-access block and SSE-S3 encryption configuration, using plain Terraform resources entirely independent of the `terraform-aws-n8n` module. In a real deployment this section would not exist: your bucket would already exist, secured however its owner already configured it.
-2. **Everything the `terraform-aws-n8n` module creates, except its S3 tier** (`create_s3_bucket = false`): VPC, EKS cluster, node group, RDS PostgreSQL, ElastiCache Redis, AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA, and the n8n Helm release. The module attaches its IAM policy and Pod Identity role to the stand-in bucket, exactly as it would to a real customer-managed bucket.
-
-## Why the stand-in bucket configures its own security
-
-The module does not manage a public-access block or an encryption configuration on a bucket you supply via `existing_s3_bucket_name`: how a bucket you own is secured is your decision, not the module's (see `s3.tf` in the repo root, and `docs/customer-managed-infrastructure.md` for why this module doesn't add a plan-time check for it either: a data-source lookup like that hard-fails for anyone whose Terraform credentials can't read that specific bucket). This example's stand-in bucket configures both explicitly, itself, to model what a real customer-managed bucket's owner is expected to have already done.
-
-## Adapting to your real infrastructure
-
-To point this at a bucket you actually run instead of the stand-in:
-
-1. Delete the entire "Customer-managed S3 bucket (stand-in)" section from `main.tf` (the `aws_s3_bucket`, `aws_s3_bucket_public_access_block`, and `aws_s3_bucket_server_side_encryption_configuration` resources), and the `data "aws_caller_identity" "current"` block if nothing else in your configuration needs it.
-2. In `module "n8n"`, replace `existing_s3_bucket_name` with your own bucket's name:
-   ```hcl
-   create_s3_bucket        = false
-   existing_s3_bucket_name = "your-existing-bucket-name"
-   ```
-3. If your bucket is encrypted with a Customer Managed KMS Key (SSE-KMS), also set `s3_kms_key_arn` to that key's ARN. The pod role needs `kms:Decrypt`/`kms:GenerateDataKey` permissions on that key to read and write the bucket at all; the module cannot see the bucket's encryption configuration to infer them.
-
-See the root [README.md → "Customer-managed infrastructure"](../../README.md#customer-managed-infrastructure) and the `existing_s3_bucket_name` / `s3_kms_key_arn` entries in the Inputs table for the full details on this toggle.
+The module does not configure public-access blocking or encryption on a bucket you supply. Securing the bucket is your job, which is why the stand-in sets both itself.
 
 ## Prerequisites
 
-- A Route53 hosted zone for the parent domain (e.g. `example.com` if `n8n_domain = n8n.example.com`). Note its zone ID.
+The same as [`small`](../small/README.md#prerequisites).
 
 ## Apply
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars and set n8n_domain, route53_zone_id, n8n_license_key
+# Edit terraform.tfvars: set n8n_domain, route53_zone_id and n8n_license_key
 
 terraform init
 terraform apply -compact-warnings
 ```
 
-After apply, see the root [`docs/post-deployment.md`](../../docs/post-deployment.md) for DNS propagation and license activation.
+## Use your own bucket
+
+1. Delete the "Customer-managed S3 bucket (stand-in)" section from `main.tf`. Delete the `data "aws_caller_identity" "current"` block too if nothing else uses it.
+2. In `module "n8n"`, set your bucket's name:
+
+   ```hcl
+   create_s3_bucket        = false
+   existing_s3_bucket_name = "your-existing-bucket-name"
+   ```
+
+3. If the bucket is encrypted with your own KMS key, also set `s3_kms_key_arn`. Without it, the n8n pods cannot read or write the bucket.
+
+## After apply and teardown
+
+Follow [After apply](../small/README.md#after-apply) and [Teardown](../small/README.md#teardown) in `small`.
 
 ## Production considerations
 
-This example is a reference deployment optimized for clean `apply` / `destroy` cycles during evaluation. The module creates no bucket here, so its `s3_force_destroy` input is a no-op and is not passed through; the stand-in bucket's `force_destroy` is this example's own `customer_managed_s3_force_destroy` variable (see the Inputs table). The module still creates RDS with the same teardown-friendly defaults documented in [`examples/small`](../small/README.md#production-considerations), and you should review those before promoting this example to production:
+The database rows in [`small`](../small/README.md#production-considerations) apply. The module still creates RDS here, and this example passes the same `db_*` inputs through.
 
-| Module input | Current default | Production |
-|---|---|---|
-| `db_backup_retention_period` | `7` | Match your RPO (up to 35 days) |
-| `db_deletion_protection` | `false` | `true` |
-| `db_skip_final_snapshot` | `true` | `false`, plus set `db_final_snapshot_identifier` |
-| `db_delete_automated_backups` | `true` | `false` |
+`s3_force_destroy` does not apply, because the module does not create the bucket. The stand-in bucket has its own `customer_managed_s3_force_destroy` variable.
 
-These inputs are passed straight through to the module; set them in `terraform.tfvars` (or via any other variable source) to override the defaults. They no longer require wrapping or forking the module.
-
-See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the module-level settings elsewhere in the root module that are fixed at the first `terraform apply`.
+## Reference
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

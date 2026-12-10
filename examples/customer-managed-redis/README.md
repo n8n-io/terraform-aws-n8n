@@ -1,70 +1,56 @@
 # Customer-managed Redis example
 
-Points `terraform-aws-n8n` at a Redis it does not own, instead of letting it create one, and exercises AUTH and TLS on that path along the way.
+The same deployment as [`small`](../small/README.md), except that n8n uses a Redis the module does not create (`create_elasticache = false`). Use it as a reference when your organization already runs Redis or ElastiCache and n8n should connect to it.
 
-Use this when your organization already runs Redis/ElastiCache for other workloads and wants n8n to share that operational surface, rather than standing up a second Redis this module manages independently.
+The example connects with an AUTH token and TLS. See [docs/redis.md](../../docs/redis.md) for the inputs.
 
 ## What it creates
 
-This example is two things layered together:
-
-1. **A stand-in for infrastructure a customer already has.** `main.tf`'s "Customer-managed Redis (stand-in)" section provisions an `aws_elasticache_replication_group` (two nodes, automatic failover, transit encryption required, an AUTH token) and an `aws_elasticache_parameter_group` (family `redis7`, `maxmemory-policy = noeviction`) with plain Terraform resources, entirely independent of the `terraform-aws-n8n` module. In a real deployment this section would not exist: your Redis would already be running, owned by whatever created it. The AUTH token is a plain variable (`customer_managed_redis_auth_token`), not a generated `random_password`, deliberately: the module gates a resource count on whether `redis_auth_token` is set, and a count can never depend on a value unknown until apply, which a fresh `random_password.result` always is on its first create. A real customer-managed Redis's token is already a known secret anyway, not something Terraform would generate in the same apply.
-2. **Everything the `terraform-aws-n8n` module creates, except its Redis tier** (`create_elasticache = false`): VPC, EKS cluster, node group, RDS PostgreSQL, S3 bucket, AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA, and the n8n Helm release. The module is wired at the stand-in replication group's endpoint and AUTH token exactly as it would be at a real customer-managed Redis.
-
-## Why AUTH and TLS specifically
-
-The root README's "Bring your own Redis" section used to say the customer-managed Redis path supported host and port only, no password, no TLS. That was stale: `redis_auth_token` (or `redis_auth_token_secret_ref`) and `redis_transit_encryption_enabled` both work on the `create_elasticache = false` path today, matching whatever your existing Redis actually requires. This example deliberately exercises both, rather than the simpler unauthenticated/plaintext case, so the toggle combination that used to be undocumented has a real, tested reference plan.
-
-## Adapting to your real infrastructure
-
-To point this at a Redis you actually run instead of the stand-in:
-
-1. Delete the entire "Customer-managed Redis (stand-in)" section from `main.tf` (the security group, subnet group, parameter group, and `aws_elasticache_replication_group` resources), and the `customer_managed_redis_auth_token` / `customer_managed_redis_node_type` variables it used.
-2. In `module "n8n"`, replace the values wired to those deleted resources with your own Redis's coordinates:
-   ```hcl
-   create_elasticache               = false
-   redis_host                       = "your-redis.abc123.use1.cache.amazonaws.com" # primary endpoint, not a node address
-   redis_port                       = 6379
-   redis_auth_token                 = var.your_redis_auth_token # omit entirely if unauthenticated
-   redis_transit_encryption_enabled = true # omit (defaults false) if your Redis is plaintext
-   ```
-3. Make sure your Redis is reachable from the EKS node subnets on `redis_port`. This module creates no security group on this path; the rules that let the nodes in are yours to write, same as the stand-in's own security group does here.
-4. If your Redis is a replication group, use its **primary endpoint**, not a node address, so the name follows the primary across a failover.
-5. Check your Redis's `maxmemory-policy`. Deleting the stand-in also deletes its `noeviction` parameter group, and the module sets no eviction policy on a Redis it does not manage. An ElastiCache Redis on the `default.redis7` group runs `volatile-lru`, which can silently evict Bull keys that carry a TTL, such as job locks, under memory pressure. Use `noeviction` (or at least avoid the `allkeys-*` policies, which can also evict job data). See the root [README.md → "Redis eviction policy"](../../README.md#redis-eviction-policy) for the trade-offs.
-
-See the root [README.md → "Customer-managed Redis"](../../README.md#customer-managed-redis) for the full details on this toggle.
+- A stand-in for your existing Redis, in the "Customer-managed Redis (stand-in)" section of `main.tf`: a two-node ElastiCache replication group with automatic failover, TLS required, an AUTH token, and a parameter group that sets `maxmemory-policy = noeviction`.
+- Everything `small` creates except Redis, with the module pointed at the stand-in.
 
 ## Prerequisites
 
-- A Route53 hosted zone for the parent domain (e.g. `example.com` if `n8n_domain = n8n.example.com`). Note its zone ID.
+The same as [`small`](../small/README.md#prerequisites).
 
 ## Apply
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars and set n8n_domain, route53_zone_id, n8n_license_key
+# Edit terraform.tfvars: set n8n_domain, route53_zone_id and n8n_license_key
 
 terraform init
 terraform apply -compact-warnings
 ```
 
-After apply, see the root [`docs/post-deployment.md`](../../docs/post-deployment.md) for DNS propagation and license activation.
+## Use your own Redis
+
+1. Delete the "Customer-managed Redis (stand-in)" section from `main.tf`, and the `customer_managed_redis_auth_token` and `customer_managed_redis_node_type` variables.
+2. In `module "n8n"`, set your Redis's details:
+
+   ```hcl
+   create_elasticache               = false
+   redis_host                       = "your-redis.abc123.use1.cache.amazonaws.com"
+   redis_port                       = 6379
+   redis_auth_token                 = var.your_redis_auth_token # omit if Redis has no AUTH
+   redis_transit_encryption_enabled = true                      # omit if Redis is plaintext
+   ```
+
+3. For a replication group, use the primary endpoint as `redis_host`, not a node address. The primary endpoint follows a failover.
+4. Allow the EKS node subnets to reach Redis on `redis_port`. The module creates no security group rules for a Redis it does not manage.
+5. Check your Redis's `maxmemory-policy`. The module does not set one on a Redis it does not manage. Use `noeviction`. ElastiCache's default parameter group uses `volatile-lru`, which can evict queue keys under memory pressure.
+
+Pass the AUTH token as a variable whose value is known at plan time. A token generated in the same apply, such as a `random_password`, fails the plan.
+
+## After apply and teardown
+
+Follow [After apply](../small/README.md#after-apply) and [Teardown](../small/README.md#teardown) in `small`.
 
 ## Production considerations
 
-This example is a reference deployment optimized for clean `apply` / `destroy` cycles during evaluation. Only Redis is customer-managed here; the module still creates RDS and S3 with the same teardown-friendly defaults documented in [`examples/small`](../small/README.md#production-considerations), and you should review those before promoting this example to production:
+The same as [`small`](../small/README.md#production-considerations). The module still creates RDS and S3 here, and this example passes the same inputs through.
 
-| Module input | Current default | Production |
-|---|---|---|
-| `db_backup_retention_period` | `7` | Match your RPO (up to 35 days) |
-| `db_deletion_protection` | `false` | `true` |
-| `db_skip_final_snapshot` | `true` | `false`, plus set `db_final_snapshot_identifier` |
-| `db_delete_automated_backups` | `true` | `false` |
-| `s3_force_destroy` | `true` | `false` |
-
-These inputs are passed straight through to the module; set them in `terraform.tfvars` (or via any other variable source) to override the defaults. They no longer require wrapping or forking the module.
-
-See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the module-level settings elsewhere in the root module that are fixed at the first `terraform apply`.
+## Reference
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

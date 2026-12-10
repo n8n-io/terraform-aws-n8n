@@ -202,7 +202,7 @@ variable "n8n_main_hpa_min_replicas" {
 }
 
 variable "n8n_execution_data_storage_mode" {
-  description = "Where n8n stores the data of each new execution. Passed to the module's n8n_execution_data_storage_mode. \"database\" keeps execution data in PostgreSQL; \"s3\" offloads it to the S3 bucket the module already creates for binary data. This example runs a db.t3.medium on the module's default 50 GB of gp2 (a 150 IOPS baseline), which leaves little room to absorb execution-data growth, so reaching for this is often cheaper than resizing the database. Requires n8n >= 2.27 (pin n8n_image_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read the execution data section of the root README before enabling it, in particular the durability trade-off and the S3 lifecycle constraint."
+  description = "Where n8n stores the data of each new execution. Passed to the module's n8n_execution_data_storage_mode. \"database\" keeps execution data in PostgreSQL; \"s3\" offloads it to the S3 bucket the module already creates for binary data. This example runs a db.t3.medium on the module's default 50 GB of gp2 (a 150 IOPS baseline), which leaves little room to absorb execution-data growth, so reaching for this is often cheaper than resizing the database. Requires n8n >= 2.27 (pin n8n_image_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read docs/execution-data-s3.md before enabling it, in particular the durability trade-off and the S3 lifecycle constraint."
   type        = string
   default     = "database"
   nullable    = false
@@ -309,7 +309,7 @@ variable "n8n_worker_keda_max_replicas" {
 # build exists, that is an official prerelease published from the branch via
 # n8n-io/n8n-hosting#191's "Preview chart" GitHub Action to
 # n8n_chart_repository's default, or a preview build pushed to a registry you
-# control; see README.md, "Getting a chart that renders pools".
+# control; see README.md, "Get a chart that renders pools".
 
 variable "n8n_chart_version" {
   description = "n8n Helm chart version to deploy, passed to the module's n8n_chart_version. Required by this example because the module default predates queueMode.workerGroups and would render no pools. Must also be chart major 2 or higher (e.g. 2.0.0-preview.workerpools.1), enforced by the validation below: the module requires it for every deployment, not just this example, since a chart 1.x silently ignores the chart 2.0 env.shared/env.worker values this module sends and n8n would start unconfigured. No chart 2.x build of preview/worker-pools exists yet, so this example cannot currently be deployed; pin the first release that carries the feature once it exists, or a chart 2.x prerelease build (published to n8n_chart_repository's default via n8n-io/n8n-hosting's Preview chart GitHub Action, or to a registry you control) once one exists."
@@ -340,7 +340,7 @@ variable "n8n_chart_repository" {
 }
 
 variable "n8n_worker_pools_chart_verified" {
-  description = "Passed to the module's n8n_worker_pools_chart_verified. Leave false for the documented path, a chart prerelease build whose tag starts with \"preview.\" such as 2.0.0-preview.workerpools.1, which the module accepts from the version string alone. An upstream release candidate matching \"-rc.<N>\" (such as 2.0.0-rc.1), or a \"-beta.N\"/\"-alpha.N\" build, does NOT qualify for that automatic exemption: none of those is the tag the preview/worker-pools branch itself publishes, and main carries no queueMode.workerGroups at all regardless of its prerelease tag. Set true only when n8n_chart_version is a numbered build of the feature branch (or any other non-\"preview.\" tagged build) served from a registry you control (see README.md, \"Getting a chart that renders pools\") and you have confirmed it renders queueMode.workerGroups on the chart 2.0 env model; the module takes that at your word and never re-checks it."
+  description = "Passed to the module's n8n_worker_pools_chart_verified. Leave false for the documented path, a chart prerelease build whose tag starts with \"preview.\" such as 2.0.0-preview.workerpools.1, which the module accepts from the version string alone. An upstream release candidate matching \"-rc.<N>\" (such as 2.0.0-rc.1), or a \"-beta.N\"/\"-alpha.N\" build, does NOT qualify for that automatic exemption: none of those is the tag the preview/worker-pools branch itself publishes, and main carries no queueMode.workerGroups at all regardless of its prerelease tag. Set true only when n8n_chart_version is a numbered build of the feature branch (or any other non-\"preview.\" tagged build) served from a registry you control (see README.md, \"Get a chart that renders pools\") and you have confirmed it renders queueMode.workerGroups on the chart 2.0 env model; the module takes that at your word and never re-checks it."
   type        = bool
   default     = false
   nullable    = false

@@ -91,8 +91,8 @@ resource "aws_security_group" "aurora" {
 # (covered by the EnableRootAccess statement plus the caller's IAM permissions).
 #
 # The alias uses name_prefix so apply→destroy→apply cycles do not collide on
-# the alias name during the 7-day key deletion window. See README.md →
-# "KMS key after terraform destroy".
+# the alias name during the 7-day key deletion window. See
+# docs/destroy-cleanup.md.
 
 data "aws_caller_identity" "current" {}
 

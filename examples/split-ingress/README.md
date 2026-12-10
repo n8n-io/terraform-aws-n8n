@@ -1,8 +1,11 @@
 # Split-ingress example
 
-Two load balancers instead of one: an internet-facing ALB serving only webhook traffic, and an internal ALB serving the editor UI and REST API. The admin surface never leaves the VPC.
+The same deployment as [`small`](../small/README.md), with two load balancers in place of one:
 
-Use this when the default single internet-facing ALB puts too much on the public internet: n8n's editor and API are reachable by anyone who can resolve the name, and only the login page stands between them and the instance. Splitting the ALBs means the only unauthenticated public endpoints are the ones that have to be public.
+- An internet-facing ALB that serves only webhook traffic.
+- An internal ALB that serves the editor and REST API.
+
+Use it when you do not want the editor and API reachable from the internet. [docs/ingress.md](../../docs/ingress.md) explains the pattern. This example is a runnable version of it.
 
 ```mermaid
 flowchart TB
@@ -25,104 +28,87 @@ flowchart TB
     WORK --> EXT["External systems"]
 ```
 
-The public ALB has no catch-all, so anything outside the webhook prefixes gets
-a 404 from the ALB itself and the editor is simply not routable from the
-internet. The prefixes are listed in [Which paths go where](#which-paths-go-where).
-`n8n-main` and `n8n-webhook-processor` also talk to PostgreSQL; those edges are
-left off to keep the request path readable.
+## How it differs from small
 
-The split is **asymmetric on purpose**. The public ALB is narrowed to the webhook
-prefixes so the smallest possible surface is exposed. The internal ALB serves the
-full surface, because anything reaching it is already inside the trust boundary,
-and in-VPC systems need to deliver webhooks without egressing to the internet.
-
-## What it creates
-
-- VPC with public and private subnets across two AZs, NAT gateway, EKS/ALB subnet tags (via `terraform-aws-modules/vpc/aws`)
-- One ACM certificate covering **both** hostnames, DNS-validated via Route53. Issued by the module, not by this example: `route53_zone_id` plus `n8n_additional_domains` makes the module cover both names, and both Ingresses attach it through the module's `certificate_arn` output
-- Everything the `terraform-aws-n8n` module creates **except** its Ingress and alias record (`create_ingress = false`): EKS cluster, node group, RDS PostgreSQL, ElastiCache Redis, S3 bucket, AWS Load Balancer Controller, Cluster Autoscaler, metrics-server, KEDA, and the n8n Helm release
-- Two `kubernetes_ingress_v1` resources and two Route53 alias A-records, one pair per ALB
+- `create_ingress = false`. The example defines two `kubernetes_ingress_v1` resources and two Route 53 alias records in `ingress.tf`.
+- One certificate covers both hostnames. The module issues it, because the example sets `n8n_additional_domains`.
+- `n8n_webhook_url` points at the public hostname, so the webhook URLs n8n shows in the editor work from the internet.
 
 ## Prerequisites
 
-- A Route53 hosted zone for the parent domain (e.g. `example.com` if `n8n_domain = n8n.example.com`). Note its zone ID.
-- Network reachability into the VPC for admins: VPN, Direct Connect, a peered VPC, or a bastion. **Without this you cannot reach the editor UI at all**, which is the point of the example but does mean you should have the path in place before you apply.
+- An n8n license key and a Route 53 hosted zone, as for `small`.
+- A network path into the VPC for your users, such as a VPN, Direct Connect, a peered VPC or a bastion. Without one, nobody can reach the editor. Set this up before you apply.
 
 ## Apply
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars and set n8n_domain, route53_zone_id, n8n_license_key
+# Edit terraform.tfvars: set n8n_domain, route53_zone_id and n8n_license_key
 
 terraform init
 terraform apply -compact-warnings
 ```
 
-One apply provisions the VPC, issues and validates the certificate, stands up EKS and everything on top, creates both ALBs, and writes both alias records. Allow ~5 minutes after apply for the ALBs to become reachable.
+Both load balancers take about five minutes to become reachable after the apply finishes.
 
-## Two hostnames, not one
+## Hostnames
 
-A DNS record can alias exactly one load balancer, so the split needs two names:
-
-| Name | ALB | Serves | Reachable from |
+| Name | Load balancer | Serves | Reachable from |
 | --- | --- | --- | --- |
-| `n8n.example.com` | internal | Editor UI, REST API | Inside the VPC / VPN only |
-| `hooks.n8n.example.com` | internet-facing | Webhooks, forms, waiting resumptions, MCP | Anywhere |
+| `n8n.example.com` | Internal | Editor, REST API, webhooks | Inside the VPC or over the VPN |
+| `hooks.n8n.example.com` | Internet-facing | Webhooks, forms, waiting resumptions, MCP | Anywhere |
 
-Change the webhook label with `webhook_subdomain` (default `hooks`).
+Change the `hooks` label with `webhook_subdomain`.
 
-The example passes `n8n_webhook_url = "https://hooks.n8n.example.com"` to the module. This matters more than it looks: it is what n8n embeds in the webhook URLs it generates and shows in the editor. Without it, n8n hands out URLs on the admin host, which resolves to the internal ALB, and every external delivery fails with no obvious cause.
-
-The admin alias is a **public** Route53 record pointing at private addresses. Anyone can resolve the name; only clients that can route into the VPC can connect. If the hostname itself is sensitive, move that record into a private hosted zone attached to the VPC.
+The record for the internal load balancer is in the public hosted zone. Anyone can resolve the name, but only clients inside the VPC can connect. If the hostname itself is sensitive, move the record to a private hosted zone.
 
 ## Which paths go where
 
-Both ALBs route the prefixes n8n disables on the main pods, read from `module.n8n.n8n_webhook_path_prefixes` rather than hardcoded, so this example cannot drift as n8n adds endpoints:
+Both load balancers send the webhook path prefixes to the webhook processors. The example reads the list from the module's `n8n_webhook_path_prefixes` output:
 
-`/webhook` · `/webhook-waiting` · `/form` · `/form-waiting` · `/mcp` · `/webhook-waiting-slack` · `/webhook-waiting-telegram`
-
-The last two are the fixed paths n8n serves the Slack and Telegram human-in-the-loop callbacks on. Slack and Telegram call them from the internet, so they have to be on the public ALB.
+`/webhook`, `/webhook-waiting`, `/form`, `/form-waiting`, `/mcp`, `/webhook-waiting-slack`, `/webhook-waiting-telegram`
 
 | | Public ALB | Internal ALB |
 | --- | --- | --- |
-| Webhook prefixes | webhook processors | webhook processors |
-| Everything else | **404, no catch-all** | main pods (editor UI, REST API) |
+| Webhook prefixes | Webhook processors | Webhook processors |
+| Everything else | 404 from the ALB | Main pods (editor, REST API) |
 
-There is deliberately **no catch-all rule on the public ALB**. Anything else gets the ALB's default fixed-response 404 and never reaches the editor. A test asserts this, because adding a helpful-looking `/` rule later would quietly undo the entire example.
+Keep both of these properties if you change `ingress.tf`:
 
-The internal ALB needs the webhook prefixes for a less obvious reason. Without them its catch-all hands `/webhook` to the main pods, which run with production webhooks disabled, so the request falls through to the editor's SPA handler and returns **200 with an HTML body**. An internal system delivering a webhook would read that as success while nothing executed. This was found by testing the live deployment, not by reading the config.
+- **The public ALB has no catch-all rule.** A `/` rule would expose the editor to the internet.
+- **The internal ALB routes the webhook prefixes too.** Without them, a webhook sent from inside the VPC reaches the main pods, which return `200` with the editor's HTML and run nothing.
 
 ## Hardening
 
 | Input | Effect |
 | --- | --- |
-| `waf_acl_arn` | Attaches a WAFv2 web ACL to the public ALB only. Rate limiting and managed rule groups apply to untrusted senders without touching the editor. This is the main payoff of the split. |
-| `admin_allowed_cidr_blocks` | Adds `inbound-cidrs` to the internal ALB. It is already private; narrow it to your VPN pool for defence in depth. This example owns its Ingresses (`create_ingress = false`), so the module's `alb_inbound_cidrs` input does not apply here and this variable does the same job on the Ingress defined in `ingress.tf`. It inherits that input's guards (IPv4 only, network address only, no host bits). Unlike the module-managed Ingress, these Ingresses are exposed to the `IngressClassParams` override, because they are classified through `spec.ingressClassName` rather than the legacy class annotation. See [docs/troubleshooting.md](../../docs/troubleshooting.md#an-inbound-cidr-restriction-applies-cleanly-but-the-alb-still-answers-everyone). |
-| `ssl_policy` | TLS policy on both listeners. Defaults to TLS 1.3 with a 1.2 fallback. |
+| `waf_acl_arn` | Attaches a WAFv2 web ACL to the public ALB, for rate limiting and managed rules. |
+| `admin_allowed_cidr_blocks` | Restricts the internal ALB to these IPv4 ranges, for example your VPN pool. It replaces the module's `alb_inbound_cidrs`, which does not apply when `create_ingress = false`. |
+| `ssl_policy` | TLS policy for both listeners. The default is TLS 1.3 with a 1.2 fallback. |
 
-## Verifying the split
+If `admin_allowed_cidr_blocks` applies cleanly but the ALB still answers everyone, see [docs/troubleshooting.md](../../docs/troubleshooting.md).
+
+## After apply
+
+Follow [After apply](../small/README.md#after-apply) in `small`, then check the split:
 
 ```bash
-# Webhooks answer publicly (404 is expected: no workflow registered at that path)
+# Webhooks answer publicly. 404 is expected: no workflow is registered at this path.
 curl -o /dev/null -w '%{http_code}\n' https://hooks.n8n.example.com/webhook/test
 
-# The editor must NOT answer from outside the VPC, so expect a timeout
+# From outside the VPC, the editor must time out.
 curl --max-time 10 -o /dev/null -w '%{http_code}\n' https://n8n.example.com/
 
-# From inside the VPC / on the VPN, it should return 200
+# From inside the VPC or on the VPN, it returns 200.
 curl -o /dev/null -w '%{http_code}\n' https://n8n.example.com/
 
-# Both ALBs and their schemes
+# Both ALBs and their schemes.
 kubectl get ingress -n n8n
 aws elbv2 describe-load-balancers \
   --query 'LoadBalancers[].{Name:LoadBalancerName,Scheme:Scheme}' --output table
 ```
 
-`../../tests/scripts/smoke-test.sh` skips its Ingress-routing section here (the module owns no Ingress) and prints the prefixes your own Ingresses must cover.
-
-## Post-deployment
-
-See [../../docs/post-deployment.md](../../docs/post-deployment.md) for activating your n8n Enterprise license.
+`tests/scripts/smoke-test.sh` skips its Ingress checks for this example and prints the prefixes your Ingresses must cover.
 
 ## Teardown
 
@@ -132,22 +118,15 @@ terraform destroy
 
 ## Production considerations
 
-This example is a reference deployment optimized for clean `apply` / `destroy` cycles during evaluation. Review these before promoting it. Every "`variables.tf`" row is this example's own variable, settable in `terraform.tfvars` as usual; the deletion-control rows are passed straight through to the module.
+Everything in [`small`](../small/README.md#production-considerations) applies. This example passes the same inputs through. Also review:
 
-| Where | Setting | Current | Production |
+| Where | Setting | Default | Production |
 | --- | --- | --- | --- |
-| `main.tf` (VPC) | `single_nat_gateway` | `true` | `false` + `one_nat_gateway_per_az = true` |
-| `variables.tf` | `db_deletion_protection` | `false` | `true` |
-| `variables.tf` | `db_skip_final_snapshot` | `true` | `false`, plus set `db_final_snapshot_identifier` |
-| `variables.tf` | `db_delete_automated_backups` | `true` | `false` |
-| `variables.tf` | `s3_force_destroy` | `true` | `false` |
-| `variables.tf` | `admin_allowed_cidr_blocks` | `[]` | Your VPN or bastion range |
-| `variables.tf` | `waf_acl_arn` | `null` | A regional WAFv2 ACL with rate limiting |
-| `variables.tf` | `db_backup_retention_period` | `7` | Match your RPO |
+| `main.tf` (VPC) | `single_nat_gateway` | `true` | `false`, with `one_nat_gateway_per_az = true` |
+| `terraform.tfvars` | `admin_allowed_cidr_blocks` | `[]` | Your VPN or bastion range |
+| `terraform.tfvars` | `waf_acl_arn` | `null` | A regional WAFv2 ACL with rate limiting |
 
-See [../small/README.md](../small/README.md#production-considerations) for the module-level list, which applies here too and is passed through the same way.
-
-See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the module-level settings that are fixed at the first `terraform apply`.
+## Reference
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -200,7 +179,7 @@ See [`docs/build-time-decisions.md`](../../docs/build-time-decisions.md) for the
 | <a name="input_db_skip_final_snapshot"></a> [db\_skip\_final\_snapshot](#input\_db\_skip\_final\_snapshot) | Passed to the module's db\_skip\_final\_snapshot. Leave null (the default) to use the module's teardown-friendly default of true. | `bool` | `null` | no |
 | <a name="input_n8n_custom_extensions_path"></a> [n8n\_custom\_extensions\_path](#input\_n8n\_custom\_extensions\_path) | Absolute path inside the n8n container that n8n scans for custom nodes at startup (e.g. "/opt/n8n-nodes"). Maps to N8N\_CUSTOM\_EXTENSIONS, and is set on main, worker and webhook processor pods alike. Set this alongside n8n\_image\_repository when the custom image bakes community packages in: since n8n 1.0 the loader no longer reads the image's global node\_modules, so a plain npm install into the image is never scanned and the packages ship but never load. Nodes found here register under the package name CUSTOM, so a node installed from npm as n8n-nodes-example.myNode becomes CUSTOM.myNode and existing workflows referencing the npm-qualified type will not resolve. Leave null (the default) to omit the env var. | `string` | `null` | no |
 | <a name="input_n8n_domain"></a> [n8n\_domain](#input\_n8n\_domain) | Fully-qualified domain name for the n8n editor UI and REST API (e.g. n8n.example.com). Served by the internal ALB, so it resolves to private addresses and is reachable only from inside the VPC or over VPN. The parent zone must be hosted in Route53. | `string` | n/a | yes |
-| <a name="input_n8n_execution_data_storage_mode"></a> [n8n\_execution\_data\_storage\_mode](#input\_n8n\_execution\_data\_storage\_mode) | Where n8n stores the data of each new execution. Passed to the module's n8n\_execution\_data\_storage\_mode. "database" keeps execution data in PostgreSQL; "s3" offloads it to the S3 bucket the module already creates for binary data. This example runs the module's default database (db.t3.small on 50 GB of gp2, a 150 IOPS baseline), which has the least room of any sizing this module ships to absorb execution-data growth, so reaching for this is often cheaper than resizing the database. Requires n8n >= 2.27 (pin n8n\_image\_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read the execution data section of the root README before enabling it, in particular the durability trade-off and the S3 lifecycle constraint. | `string` | `"database"` | no |
+| <a name="input_n8n_execution_data_storage_mode"></a> [n8n\_execution\_data\_storage\_mode](#input\_n8n\_execution\_data\_storage\_mode) | Where n8n stores the data of each new execution. Passed to the module's n8n\_execution\_data\_storage\_mode. "database" keeps execution data in PostgreSQL; "s3" offloads it to the S3 bucket the module already creates for binary data. This example runs the module's default database (db.t3.small on 50 GB of gp2, a 150 IOPS baseline), which has the least room of any sizing this module ships to absorb execution-data growth, so reaching for this is often cheaper than resizing the database. Requires n8n >= 2.27 (pin n8n\_image\_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written. Read docs/execution-data-s3.md before enabling it, in particular the durability trade-off and the S3 lifecycle constraint. | `string` | `"database"` | no |
 | <a name="input_n8n_extra_ca_pem"></a> [n8n\_extra\_ca\_pem](#input\_n8n\_extra\_ca\_pem) | Passed to the module's n8n\_extra\_ca\_pem: PEM CA certificate(s) trusted by the main, worker and webhook-processor pods for outbound TLS, for a TLS-inspecting egress proxy or a private CA; task-runner sidecars are not covered. Certificates only, never a private key. Leave null (the default) to add none. See [TLS proxy guide](../../docs/tls-proxy.md). | `string` | `null` | no |
 | <a name="input_n8n_extra_env"></a> [n8n\_extra\_env](#input\_n8n\_extra\_env) | Passed to the module's n8n\_extra\_env: extra environment variables for the n8n containers on every role (main, worker, webhook processor), not the task runner sidecars, e.g. HTTP\_PROXY, HTTPS\_PROXY and NO\_PROXY for an egress proxy. The module rejects names it manages. Values are stored in plaintext in Terraform state and the Helm release, so never embed credentials in a proxy URL (http://user:pass@proxy). See [TLS proxy guide](../../docs/tls-proxy.md). | <pre>list(object({<br/>    name  = string<br/>    value = string<br/>  }))</pre> | `[]` | no |
 | <a name="input_n8n_image_pull_secrets"></a> [n8n\_image\_pull\_secrets](#input\_n8n\_image\_pull\_secrets) | Names of existing Kubernetes secrets of type kubernetes.io/dockerconfigjson, in the n8n namespace, that the pods authenticate to their image registry with. Leave empty (the default) unless n8n\_image\_repository points somewhere the node group's IAM role cannot already reach: a public registry and an ECR repository in this account both pull without credentials. Setting it hands ownership of the n8n ServiceAccount from the Helm chart to the module, which is how the module delivers the secrets to the pods, rather than through the chart's own top-level imagePullSecrets value, which the module leaves unset. Create and rotate the secrets yourself; the module takes names, not credentials, so none of them land in Terraform state. Cross-account ECR is the exception and should not use this: its authorization tokens expire after 12 hours, so add the node group role to the source repository's policy instead. | `list(string)` | `[]` | no |
