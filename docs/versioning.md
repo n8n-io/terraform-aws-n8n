@@ -459,10 +459,10 @@ latest release reports `OK`, not drift; a prerelease or build-metadata
 version, in a constraint or as the latest release, is an explicit `ERROR`,
 and Terraform's rule that an exact constraint cannot be combined with
 another is not enforced, since Terraform validates `versions.tf` itself),
-the CI toolchain (GitHub releases, including `markdownlint-cli`, sent the
-workflow's per-run `GH_TOKEN` to `api.github.com` only so unauthenticated rate
-limits do not fail the lookups; `checkov` from PyPI, where CI installs it
-from), the four controller charts this module installs (their
+the CI toolchain (GitHub releases, including `markdownlint-cli`, with the
+workflow's per-run `GH_TOKEN` sent to `api.github.com` only, so unauthenticated
+rate limits do not fail the lookups; `checkov` from PyPI, where CI installs
+it), the four controller charts this module installs (their
 own chart repositories' `index.yaml`), the n8n chart (its own
 `oci://ghcr.io/n8n-io/n8n-helm-chart` registry's anonymous tag list, via a
 short-lived unauthenticated token and the Docker Distribution `tags/list`

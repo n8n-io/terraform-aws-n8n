@@ -164,7 +164,14 @@ github_latest_release() {
 # $1: PyPI project name. CI installs checkov with pip, so PyPI is where its
 # pin really comes from, and it needs no token.
 pypi_latest_release() {
-  curl -sf --max-time 15 "https://pypi.org/pypi/$1/json" | jq -r '.info.version // empty' 2>/dev/null || true
+  local out status
+  out="$(curl -s --max-time 15 -w '\n%{http_code}' "https://pypi.org/pypi/$1/json")" || out=""
+  status="${out##*$'\n'}"
+  if [[ "$status" != "200" ]]; then
+    echo "note: PyPI lookup for $1 returned HTTP ${status:-none}" >&2
+    return 0
+  fi
+  printf '%s' "${out%$'\n'*}" | jq -r '.info.version // empty' 2>/dev/null || true
 }
 
 read_provider_constraint() {
