@@ -60,7 +60,7 @@ output "n8n_webhook_path_prefixes" {
 # Retrieve with: terraform output -raw <name>
 
 output "n8n_helm_values" {
-  description = "Values for the n8n Helm chart, to install as release n8n. Pipe them to helm with terraform output -raw n8n_helm_values | helm upgrade --install ... --values -, or write them to a new file only you can read, as the README shows."
+  description = "Values for the n8n Helm chart. Write them to a file only you can read, as the README shows."
   value       = module.n8n.n8n_helm_values
   sensitive   = true
 }

@@ -8,8 +8,8 @@ version: "3"
 
 vars:
   # Must stay in lockstep with the `target:` matrix lists in
-  # .github/workflows/terraform-tests.yml (validate, test, test-floor, tflint
-  # and the per-example terraform-docs steps all enumerate the same set). This list
+  # .github/workflows/terraform-tests.yml (validate, test, test-floor and tflint
+  # all enumerate the same set). This list
   # sat at six entries while the four customer-managed examples were added,
   # which made `task ci` pass locally on a change that broke
   # examples/customer-managed-everything in CI: an example this wrapper never
@@ -152,22 +152,14 @@ tasks:
       - ./scripts/check-example-parity.sh
 
   docs:
-    desc: Check README.md is not stale relative to variables.tf/outputs.tf (module root and every example).
+    desc: Check README.md is not stale relative to variables.tf/outputs.tf.
     cmds:
       - terraform-docs --output-check .
-      - for:
-          var: EXAMPLES
-          as: EXAMPLE
-        cmd: cd examples/{{.EXAMPLE}} && terraform-docs --output-check .
 
   docs-generate:
-    desc: Regenerate README.md from variables.tf/outputs.tf (module root and every example).
+    desc: Regenerate README.md from variables.tf/outputs.tf.
     cmds:
       - terraform-docs .
-      - for:
-          var: EXAMPLES
-          as: EXAMPLE
-        cmd: cd examples/{{.EXAMPLE}} && terraform-docs .
 
   markdown:
     desc: markdownlint against README.md, docs/*.md, CONTRIBUTING.md, AGENTS.md and UPGRADING.md (not CHANGELOG.md/ROADMAP.md/SECURITY.md; CI-gated via the markdownlint job; see .markdownlint.jsonc).

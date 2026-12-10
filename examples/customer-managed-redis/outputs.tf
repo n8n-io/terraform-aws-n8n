@@ -28,7 +28,7 @@ output "namespace" {
 # customer_managed_redis_auth_token in variables.tf.
 
 output "customer_managed_redis_endpoint" {
-  description = "Primary endpoint of the stand-in replication group this example creates, playing the part of a customer's existing Redis. This is the value that fills module.n8n's redis_host in this example; in a real deployment it would be your own Redis's endpoint instead."
+  description = "Primary endpoint of the stand-in replication group, passed to the module's redis_host."
   value       = aws_elasticache_replication_group.customer_managed.primary_endpoint_address
 }
 

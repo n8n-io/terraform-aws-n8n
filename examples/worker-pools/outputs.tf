@@ -21,7 +21,7 @@ output "namespace" {
 }
 
 output "worker_pool_names" {
-  description = "Names of the worker pools this example declares, in declaration order. Read by tests/scripts/verify-worker-pools.sh, which counts the rendered pool Deployments and ScaledObjects against this list: the chart-predates-pools failure leaves this list non-empty and the cluster with nothing behind it, and only a live count can see that."
+  description = "Names of the worker pools this example declares, in order. tests/scripts/verify-worker-pools.sh checks the cluster against this list."
   value       = [for p in local.worker_pools : p.name]
 }
 

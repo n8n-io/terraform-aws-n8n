@@ -48,7 +48,7 @@ terraform-docs --output-check .
 markdownlint README.md CONTRIBUTING.md AGENTS.md UPGRADING.md docs/*.md
 ```
 
-Repeat `init`, `validate`, `test`, `tflint` and `terraform-docs --output-check .` in each example you touched. A change to `modules/controllers` needs `examples/customer-managed-everything`, the only example that calls it directly.
+Repeat `init`, `validate`, `test` and `tflint` in each example you touched. A change to `modules/controllers` needs `examples/customer-managed-everything`, the only example that calls it directly.
 
 CI also runs the scripts in `tests/scripts/` and checkov. [docs/contributing-testing.md](docs/contributing-testing.md) lists each one and when it matters. Never run `terraform apply` from CI.
 

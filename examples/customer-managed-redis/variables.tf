@@ -6,7 +6,7 @@ variable "aws_region" {
 }
 
 variable "cluster_name" {
-  description = "Name for the EKS cluster. Keep to 14 characters or fewer: the module derives an ElastiCache cluster ID of `<cluster_name>-redis`, and AWS caps ElastiCache IDs at 20 chars. Use only lowercase letters, digits and hyphens: the name is also used for the EKS cluster, which does not accept periods, and in the S3 bucket name `n8n-<cluster_name>-<id>`, which does not accept uppercase letters or underscores. The module rejects uppercase letters and underscores at plan time."
+  description = "Name for the EKS cluster. 14 characters or fewer, using only lowercase letters, digits and hyphens. Passed to the module's cluster_name."
   type        = string
   default     = "n8n-cluster"
   nullable    = false
@@ -37,7 +37,7 @@ variable "n8n_license_key" {
 }
 
 variable "n8n_image_repository" {
-  description = "Container image repository for the n8n application, without a tag (e.g. \"123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n\"). Leave null to use the Helm chart's own repository (docker.n8n.io/n8nio/n8n). Set this to run a custom image, for example one with community packages baked in so they are not reinstalled on every pod boot. The image must be pullable by the node group's IAM role (ECR in the same account is) or be public, otherwise name a dockerconfigjson secret in n8n_image_pull_secrets, and n8n_task_runner_image_tag usually has to be set alongside it."
+  description = "Image repository for n8n, without a tag. Passed to the module's n8n_image_repository. Leave null for the chart's default. A custom image usually needs n8n_task_runner_image_tag set too. See docs/custom-images.md in the module repository."
   type        = string
   default     = null
 
@@ -67,7 +67,7 @@ variable "n8n_image_repository" {
 }
 
 variable "n8n_image_pull_secrets" {
-  description = "Names of existing Kubernetes secrets of type kubernetes.io/dockerconfigjson, in the n8n namespace, that the pods authenticate to their image registry with. Leave empty (the default) unless n8n_image_repository points somewhere the node group's IAM role cannot already reach: a public registry and an ECR repository in this account both pull without credentials. Setting it hands ownership of the n8n ServiceAccount from the Helm chart to the module, which is how the module delivers the secrets to the pods, rather than through the chart's own top-level imagePullSecrets value, which the module leaves unset. Create and rotate the secrets yourself; the module takes names, not credentials, so none of them land in Terraform state. Cross-account ECR is the exception and should not use this: its authorization tokens expire after 12 hours, so add the node group role to the source repository's policy instead."
+  description = "Names of existing kubernetes.io/dockerconfigjson Secrets in the n8n namespace, for a private registry. Passed to the module's n8n_image_pull_secrets. Not needed for a public registry or ECR in the same account. See docs/custom-images.md in the module repository."
   type        = list(string)
   default     = []
   nullable    = false
@@ -102,7 +102,7 @@ variable "n8n_image_pull_secrets" {
 }
 
 variable "n8n_image_tag" {
-  description = "n8n application image tag to deploy (e.g. \"3.4.1\"). Leave null to use the selected Helm chart's default (appVersion 3.4.1 (n8n 3.x) in chart 2.0.0). Chart 2.x needs n8n 3.x: the module rejects a tag below 3.0 at plan, so an install on n8n 2.x moves to n8n 3.x rather than pinning its current version. That move is one-way: n8n 3.0 changes the database on first start, so a rollback needs a database restore. Within n8n 3.x, pin the running version before a chart upgrade to avoid a downgrade. See the [upgrade guide](../../docs/upgrading-n8n.md#moving-from-chart-1160-to-200)."
+  description = "n8n image tag (e.g. \"3.4.1\"). Passed to the module's n8n_image_tag. Leave null for the chart's default. Must be n8n 3.x. Moving from n8n 2.x is one-way. See docs/upgrading-n8n.md in the module repository."
   type        = string
   default     = null
 
@@ -113,7 +113,7 @@ variable "n8n_image_tag" {
 }
 
 variable "n8n_task_runner_image_tag" {
-  description = "Image tag for the task runner sidecar (`n8nio/runners`). Leave null to inherit the n8n application image's tag, which is correct as long as that tag is a published n8n version. Set it to the underlying n8n version when running a custom image whose tag is not one (e.g. n8n_image_tag = \"3.4.1-mypackages\" together with n8n_task_runner_image_tag = \"3.4.1\"); otherwise the sidecar image cannot be pulled and every pod carrying a runner stays in ImagePullBackOff (workers only in upstream chart 2.0.0 queue mode)."
+  description = "Image tag for the task runner sidecar. Passed to the module's n8n_task_runner_image_tag. Leave null to use the n8n image tag. With a custom n8n_image_tag, set it to the n8n version the image is built on."
   type        = string
   default     = null
 
@@ -124,7 +124,7 @@ variable "n8n_task_runner_image_tag" {
 }
 
 variable "n8n_task_runner_image_repository" {
-  description = "Container image repository for the task runner sidecar (n8nio/runners), without a tag or digest (e.g. \"123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n-runners\"). Leave null to use the Helm chart's own repository (n8nio/runners). Set alongside n8n_image_repository when mirroring both images into the same private registry; the two are independent. Use n8n_task_runner_image_tag for the runner tag. Private-registry pull access is granted the same way as n8n_image_repository, through n8n_image_pull_secrets on the module-managed ServiceAccount."
+  description = "Image repository for the task runner sidecar, without a tag. Passed to the module's n8n_task_runner_image_repository. Leave null for the chart's default. Pull access works as for n8n_image_repository."
   type        = string
   default     = null
 
@@ -154,7 +154,7 @@ variable "n8n_task_runner_image_repository" {
 }
 
 variable "n8n_custom_extensions_path" {
-  description = "Absolute path inside the n8n container that n8n scans for custom nodes at startup (e.g. \"/opt/n8n-nodes\"). Maps to N8N_CUSTOM_EXTENSIONS, and is set on main, worker and webhook processor pods alike. Set this alongside n8n_image_repository when the custom image bakes community packages in: since n8n 1.0 the loader no longer reads the image's global node_modules, so a plain npm install into the image is never scanned and the packages ship but never load. Nodes found here register under the package name CUSTOM, so a node installed from npm as n8n-nodes-example.myNode becomes CUSTOM.myNode and existing workflows referencing the npm-qualified type will not resolve. Leave null (the default) to omit the env var."
+  description = "Absolute path in the n8n container that n8n scans for custom nodes (e.g. \"/opt/n8n-nodes\"). Passed to the module's n8n_custom_extensions_path. Set it when a custom image bakes community packages in. See docs/custom-images.md in the module repository."
   type        = string
   default     = null
 
@@ -185,20 +185,20 @@ variable "n8n_custom_extensions_path" {
 }
 
 variable "n8n_additional_domains" {
-  description = "Extra hostnames n8n should answer on, beyond n8n_domain. Each is added to the module-issued ACM certificate as a subject alternative name, given a Route 53 validation record and alias A-record, and routed by the module's Ingress. Leave empty for a single hostname."
+  description = "Extra hostnames for n8n, beyond n8n_domain. Passed to the module's n8n_additional_domains, which adds each to the certificate, DNS and Ingress. Leave empty for a single hostname."
   type        = list(string)
   default     = []
   nullable    = false
 }
 
 variable "n8n_main_hpa_min_replicas" {
-  description = "Minimum (and therefore default) replica count for n8n main pods, passed straight through to the module's own n8n_main_hpa_min_replicas. Leave null (the default) to use the module's default of 2 (multi-main, needs an Enterprise/Startup license carrying feat:multipleMainInstances). Set to 1 to run a single main pod in plain queue mode instead, which only needs a Business-tier license: n8n's multi-main leader-election gate never engages at 1 replica."
+  description = "Minimum number of n8n main pods. Passed to the module's n8n_main_hpa_min_replicas. Null means the module's default of 2, which needs an Enterprise license. 1 runs on a Business license. See docs/license.md in the module repository."
   type        = number
   default     = null
 }
 
 variable "n8n_execution_data_storage_mode" {
-  description = "Where n8n stores the data of each new execution. Passed to the module's n8n_execution_data_storage_mode. \"database\" keeps execution data in PostgreSQL; \"s3\" offloads it to the S3 bucket the module already creates for binary data. Requires n8n >= 2.27 (pin n8n_image_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is not the same one binary data offload uses. There is no backfill: existing executions stay readable where they were written."
+  description = "Where n8n stores execution data: \"database\" or \"s3\". Passed to the module's n8n_execution_data_storage_mode. \"s3\" needs an Enterprise license with the feat:executionDataS3 entitlement, and existing executions are not moved. See docs/execution-data-s3.md in the module repository."
   type        = string
   default     = "database"
   nullable    = false
@@ -210,7 +210,7 @@ variable "n8n_execution_data_storage_mode" {
 }
 
 variable "db_backup_retention_period" {
-  description = "Number of whole days to retain automated RDS backups. A value of 0 disables automated backups and point-in-time recovery. Passed to the module's db_backup_retention_period. Leave null (the default) to use the module's default of 7 days."
+  description = "Days to retain automated RDS backups. 0 disables backups and point-in-time recovery. Passed to the module's db_backup_retention_period. Leave null for the module's default of 7."
   type        = number
   default     = null
 }
@@ -246,7 +246,7 @@ variable "s3_force_destroy" {
 }
 
 variable "aws_partner_attribution_tag" {
-  description = "Value of the aws-apn-id tag added to every taggable AWS resource this example and the module create, so AWS Partner Revenue Measurement attributes their spend to n8n. Passed to the module's aws_partner_attribution_tag and merged into this example's own tags, which is how the VPC, NAT gateway and any stand-in infrastructure get it. This input owns the tag: an aws-apn-id key in tags is ignored. Set to an empty string to remove the tag from resources Terraform manages and stop new load balancers and volumes receiving it; EBS volumes that already exist keep it. Keep the default and validation in sync with the module root's variables.tf."
+  description = "Value of the aws-apn-id tag on every taggable resource this example and the module create. Passed to the module's aws_partner_attribution_tag. Set to an empty string to remove the tag. See docs/partner-attribution-tag.md in the module repository."
   type        = string
   default     = "pc:26au7o6cdeh7fqdt376h9m9xk"
   nullable    = false
@@ -275,14 +275,14 @@ variable "tags" {
 # infrastructure" in this example's README.
 
 variable "customer_managed_redis_node_type" {
-  description = "ElastiCache node type for the stand-in replication group this example creates. cache.t3.micro is the cheapest node type that supports encryption in transit; a real customer-managed Redis would be sized for its own workload, not this example's."
+  description = "ElastiCache node type for the stand-in replication group. cache.t3.micro is the cheapest type that supports encryption in transit."
   type        = string
   default     = "cache.t3.micro"
   nullable    = false
 }
 
 variable "customer_managed_redis_auth_token" {
-  description = "AUTH token for the stand-in replication group this example creates. Deliberately a plain variable, not a generated random_password: a real customer-managed Redis's AUTH token is already a known secret the caller holds, not something Terraform generates in the same apply. That distinction is load-bearing here, not stylistic: this value is wired both into the stand-in's own auth_token argument and into the module's redis_auth_token, and the module gates a resource count on whether redis_auth_token is null. A count expression can never depend on a value unknown until apply, which a fresh random_password.result always is on its first create; wiring one in here would break terraform apply for every user of this example, not just its tests. The default below is fine for a disposable demo stack; generate and manage your own token for anything that outlives one terraform destroy. Must satisfy ElastiCache's AUTH constraints: 16-128 printable characters, and the only permitted non-alphanumerics are ! & # $ ^ < > -. https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html"
+  description = "AUTH token for the stand-in replication group, also passed to the module's redis_auth_token. 16 to 128 printable characters; the only symbols allowed are ! & # $ ^ < > -. The default is for a disposable demo only. Set your own for anything you keep."
   type        = string
   sensitive   = true
   default     = "customer-managed-demo-auth-token-change-me-1234"
@@ -305,19 +305,19 @@ variable "customer_managed_redis_auth_token" {
 }
 
 variable "n8n_extra_ca_pem" {
-  description = "Passed to the module's n8n_extra_ca_pem: PEM CA certificate(s) trusted by the main, worker and webhook-processor pods for outbound TLS, for a TLS-inspecting egress proxy or a private CA; task-runner sidecars are not covered. Certificates only, never a private key. Leave null (the default) to add none. See [TLS proxy guide](../../docs/tls-proxy.md)."
+  description = "PEM CA certificates the n8n pods trust for outbound TLS, for a TLS-inspecting proxy or a private CA. Passed to the module's n8n_extra_ca_pem. Certificates only, never a private key. See docs/tls-proxy.md in the module repository."
   type        = string
   default     = null
 }
 
 variable "n8n_proxy_hops" {
-  description = "Passed to the module's n8n_proxy_hops: number of proxies in front of n8n that add an X-Forwarded-For entry (the module's own ALB counts as 1, an additional proxy or WAF that adds its own entry makes 2). At any hop count of 1 or more, a caller that bypasses the declared proxy chain can forge X-Forwarded-For and spoof its client IP, including an in-cluster caller that reaches the n8n Services directly. When a proxy sits in front of the ALB, restrict the ALB to that proxy's egress addresses with the module's alb_inbound_cidrs or alb_inbound_prefix_list_ids input, which this example does not pass through (add it in main.tf), and keep in-cluster callers off the n8n Services. Leave null (the default) to use the module's default of 1. See [TLS proxy guide](../../docs/tls-proxy.md)."
+  description = "Number of proxies in front of n8n that add an X-Forwarded-For entry. Passed to the module's n8n_proxy_hops. Leave null for the module's default of 1, the load balancer alone. See docs/tls-proxy.md in the module repository."
   type        = number
   default     = null
 }
 
 variable "n8n_extra_env" {
-  description = "Passed to the module's n8n_extra_env: extra environment variables for the n8n containers on every role (main, worker, webhook processor), not the task runner sidecars, e.g. HTTP_PROXY, HTTPS_PROXY and NO_PROXY for an egress proxy. The module rejects names it manages. Values are stored in plaintext in Terraform state and the Helm release, so never embed credentials in a proxy URL (http://user:pass@proxy). See [TLS proxy guide](../../docs/tls-proxy.md)."
+  description = "Extra environment variables for the n8n containers, such as HTTP_PROXY. Passed to the module's n8n_extra_env. Values are stored in plaintext in Terraform state, so never put credentials in them. See docs/tls-proxy.md in the module repository."
   type = list(object({
     name  = string
     value = string

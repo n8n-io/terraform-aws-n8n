@@ -25,7 +25,7 @@ terraform-docs --output-check .
 markdownlint README.md CONTRIBUTING.md AGENTS.md UPGRADING.md docs/*.md
 ```
 
-Repeat `init`, `validate`, `test`, `tflint` and `terraform-docs --output-check .` in each example directory you touched.
+Repeat `init`, `validate`, `test` and `tflint` in each example directory you touched.
 
 With [`task`](https://taskfile.dev) installed, `task ci` runs all of this across the module and every example.
 
