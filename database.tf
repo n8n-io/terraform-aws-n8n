@@ -363,7 +363,7 @@ resource "aws_iam_role_policy_attachment" "rds_enhanced_monitoring" {
 #     key's policy names the CloudWatch Logs service principal, which is a claim
 #     only they can make.
 #
-# README.md → "Bring your own KMS key for RDS" carries the statement to add (it
+# docs/database.md carries the statement to add (it
 # is the AllowCloudWatchLogsEncrypt statement on aws_kms_key.db above).
 
 resource "aws_cloudwatch_log_group" "rds_postgresql" {
@@ -475,12 +475,11 @@ resource "aws_db_instance" "n8n" {
   # #47904, not yet merged as of this module's pinned constraint). The same
   # apply also destroys random_password.db_password[0] and
   # kubernetes_secret.n8n_db[0], so there is no way back to the old
-  # Terraform-known password afterward either. See README.md -> "Switching to
-  # the write-only RDS password" for the safe migration recipe: migrate with
+  # Terraform-known password afterward either. See docs/database.md for the safe migration recipe: migrate with
   # db_password_wo set to the instance's current password, then rotate.
   # Flipping back from true to false is a rotation too: it generates a new
   # random_password.db_password[0] and sends it as the new master password.
-  # See README.md -> "Switching back to the generated password".
+  # See docs/database.md.
   password            = var.db_password_write_only ? null : random_password.db_password[0].result
   password_wo         = var.db_password_write_only ? var.db_password_wo : null
   password_wo_version = var.db_password_write_only ? var.db_password_wo_version : null
@@ -564,7 +563,7 @@ resource "aws_db_instance" "n8n" {
 
   # Deletion-time controls. Defaults are teardown-friendly; flip them for
   # production and set db_final_snapshot_identifier when skip_final_snapshot
-  # is false. See README.md → "Deletion protection and teardown".
+  # is false. See docs/database.md.
   deletion_protection       = var.db_deletion_protection
   skip_final_snapshot       = var.db_skip_final_snapshot
   final_snapshot_identifier = var.db_final_snapshot_identifier
@@ -740,7 +739,7 @@ check "db_kms_key_arn_does_not_encrypt_postgresql_logs" {
       "CloudWatch log group, which falls back to CloudWatch's AWS-managed encryption. CloudWatch Logs rejects a ",
       "key whose policy does not name logs.${local.aws_region}.amazonaws.com, and no data source lets the module ",
       "check whether yours does, so it does not assume it. To put the log group on your key too: add the ",
-      "AllowCloudWatchLogsEncrypt statement from README.md -> \"Bring your own KMS key for RDS\" to the key ",
+      "AllowCloudWatchLogsEncrypt statement from docs/database.md to the key ",
       "policy, then set db_logs_kms_key_arn to the same ARN and db_logs_kms_key_enabled = true. Nothing is ",
       "unencrypted either way.",
     ])

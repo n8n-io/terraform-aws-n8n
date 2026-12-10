@@ -11,7 +11,7 @@ body:
         - Check existing issues to see if this has already been requested.
         - Check [`ROADMAP.md`](../../ROADMAP.md) — your idea may already be
           on the candidate list.
-        - Skim [`README.md → Out of scope`](../../README.md#out-of-scope)
+        - Skim [`README.md → What the module doesn't do`](../../README.md#what-the-module-doesnt-do)
           — some categories are intentionally not in scope at this stage.
 
   - type: textarea
@@ -50,7 +50,7 @@ body:
     attributes:
       label: Would this be a backwards-compatible change?
       description: |
-        See [`README.md → Stability & versioning`](../../README.md#stability--versioning).
+        See [`README.md → Versions`](../../README.md#versions).
         Additive changes (new optional input, new output, new resource
         that doesn't disturb existing state) can ship in a patch. Anything
         that changes a default that moves infra, renames an input, or

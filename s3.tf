@@ -20,7 +20,7 @@ data "aws_caller_identity" "current" {}
 # filters match a literal key prefix (no wildcards) and both layouts share
 # workflows/{wf}/executions/{exec}/, with the distinguishing segment after two
 # variable IDs; n8n tags neither object, so a tag filter is out too. Leaving the
-# choice to the caller (see the S3 lifecycle section in README.md) is the only
+# choice to the caller (see docs/execution-data-s3.md) is the only
 # option that cannot silently delete live data.
 
 # Skipped when create_s3_bucket = false: the caller provides an existing
@@ -498,7 +498,7 @@ check "s3_force_destroy_requires_module_managed_bucket" {
 # remaining footgun, and it is not checkable: the module would have to read the
 # bucket's encryption configuration, which means a data source, an AWS call at
 # plan time, and a hard failure for anyone whose credentials cannot read it.
-# Documented on the variable and in README.md instead.
+# Documented on the variable and in docs/database.md instead.
 #
 # For the same reason there is no data.aws_kms_key describing s3_kms_key_arn,
 # even though database.tf has exactly that for db_kms_key_arn. The difference is

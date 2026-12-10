@@ -893,7 +893,7 @@ run "license_key_is_required_when_neither_input_is_set" {
 # shared kubernetes_secret.n8n or the chart's license.existingSecret block, the
 # same way n8n_license_key_secret_ref's own section above documents for the
 # key. helm_release.n8n.values is unknown at plan time under the mock
-# provider (see AGENTS.md, "Known mock provider limitations"), so these runs
+# provider (see docs/contributing-testing.md), so these runs
 # assert at the local/variable-contract level: local.n8n_license_cert_env,
 # local.n8n_env_shared and local.n8n_license_values, which helm_release.n8n
 # renders verbatim. That chart 2.0 renders the reference into the containers'
@@ -1530,7 +1530,7 @@ run "accepts_db_password_wo_at_the_128_character_limit" {
 # prefix), so these variables are the only route to them. Plan-time
 # variable-contract assertions only: the values ride env.shared, whose
 # rendered content is unknown at plan time under the mock provider (see
-# AGENTS.md, "Known mock provider limitations"). Verify the wiring after a real
+# docs/contributing-testing.md). Verify the wiring after a real
 # apply by inspecting the DB_PING_* environment variables on the n8n-main,
 # n8n-worker, and n8n-webhook-processor Deployments.
 
@@ -1807,7 +1807,7 @@ run "redis_exporter_targets_the_module_managed_redis" {
 # The default checkov scan never evaluates this Deployment: checkov answers
 # every check on a count-0 resource with UNKNOWN and drops it from the
 # report, and redis_exporter_enabled is false by default and in every example
-# (see AGENTS.md, "Known gap" under Static analysis, and issue #120).
+# (see docs/contributing-testing.md, "checkov", and issue #120).
 # tests/scripts/check-checkov.sh closes most of that with a second,
 # toggle-on pass, but checkov has no Terraform check at all for some of the
 # fields below (run_as_non_root, the probe target, the pinned UID), so these
@@ -2092,7 +2092,7 @@ run "webhook_hpa_scale_up_stabilization_window_rejects_above_max" {
 # ── V8 heap ceiling (NODE_OPTIONS) ────────────────────────────────────────────
 # Variable-contract assertions only. The value rides env.shared, and
 # helm_release.values is unknown at plan time under the mock provider (see
-# AGENTS.md, "Known mock provider limitations"), so that NODE_OPTIONS is
+# docs/contributing-testing.md), so that NODE_OPTIONS is
 # actually rendered onto the pods is not assertable here.
 #
 # To verify the wiring on a live deployment, exec into any n8n pod and read the
@@ -2991,8 +2991,7 @@ run "db_kms_key_arn_set_with_storage_encryption_disabled_warns" {
 # The BYO key reaches storage and Performance Insights on the supported path,
 # and stops there: the postgresql log group needs db_logs_kms_key_arn as well,
 # because CloudWatch Logs is the one consumer that refuses a key whose policy the
-# module cannot inspect (see database.tf and README.md -> "Bring your own KMS key
-# for RDS").
+# module cannot inspect (see database.tf and docs/database.md).
 run "db_kms_key_arn_reaches_storage_and_pi_but_not_the_log_group" {
   command = plan
 
@@ -9282,7 +9281,7 @@ run "task_runner_image_tag_rejects_whitespace_padded_value" {
 # accept/reject). The taskRunners.customConfig wiring in n8n.tf cannot be
 # asserted here: helm_release.n8n depends on kubernetes_namespace.n8n, whose
 # mocked attributes are unknown at plan, so the whole resource — values
-# included — is deferred (see "Known mock provider limitations" in AGENTS.md).
+# included — is deferred (see docs/contributing-testing.md).
 # Verify the rendered values with a real plan from a caller configuration.
 run "task_runner_custom_config_defaults_to_null" {
   command = plan
@@ -10984,7 +10983,7 @@ run "worker_floor_above_its_ceiling_fails_validation" {
 # *unset*, so the variable takes its default and no error is raised: the two
 # semantics differ, and only the module-call one is the bug. An earlier attempt
 # here failed with "Missing expected failure" for exactly that reason. See
-# "Known mock provider limitations" in AGENTS.md.
+# docs/contributing-testing.md.
 
 # Equal floor and ceiling pins the replica count with no autoscaling range, which
 # is a legitimate way to run a fixed-size deployment.
@@ -13209,7 +13208,7 @@ run "keda_jobs_per_replica_rejects_zero" {
 
 # ── Worker KEDA pause (chart keda.worker.pause / pausedReplicaCount) ─────────
 # helm_release.n8n.values is unknown at plan time under the mock providers
-# (see AGENTS.md's "Known mock provider limitations"), so these runs assert on
+# (see docs/contributing-testing.md), so these runs assert on
 # local.n8n_worker_keda_pause_values, the map n8n.tf merges into keda.worker.
 # tests/scripts/check-main-chart.sh renders that same local against the real
 # chart. The one line that merges the local into helm_release.n8n is the only

@@ -380,8 +380,7 @@ resource "aws_eks_node_group" "n8n" {
   # group. Disabling the toggle on an attached node group therefore needs an
   # explicit `terraform apply -replace` of this resource, which is again
   # create-before-destroy. See
-  # var.node_launch_template_enabled and README.md → "AWS Partner Revenue
-  # Measurement tag".
+  # var.node_launch_template_enabled and docs/partner-attribution-tag.md.
   dynamic "launch_template" {
     for_each = var.node_launch_template_enabled ? [1] : []
 

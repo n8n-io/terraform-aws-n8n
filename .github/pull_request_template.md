@@ -14,7 +14,7 @@ much faster. Anything you don't need, delete.
 ## Stability impact
 
 <!--
-See README.md → Stability & versioning for the contract.
+See AGENTS.md → Breaking changes for what counts as breaking.
 Tick exactly one. If "minor", call out specifically what changes (input
 renames, default changes that move infra, resource-address refactors,
 provider-version bumps, etc.).

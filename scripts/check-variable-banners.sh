@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # check-variable-banners.sh — every variable/output block in variables.tf and
-# outputs.tf must sit under a "# ── Section ──" banner comment (see AGENTS.md,
-# "Clear documentation"). Catches two drift patterns:
+# outputs.tf must sit under a "# ── Section ──" banner comment. Catches two drift patterns:
 #
 #   1. A block appended with no banner above it at all.
 #   2. A banner-like comment that doesn't match the established format
@@ -33,12 +32,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 FILES=(variables.tf outputs.tf)
-# Keep in lockstep with the banner table in AGENTS.md ("Clear documentation" >
-# variable/output banners). This list had drifted: it still named a single
-# "n8n chart" section that variables.tf had long since split into "Cluster
-# controllers" / "Chart repositories" / "Chart versions", and predated the
-# "External Secrets" section, so this check failed on an unmodified checkout
-# and `task ci` was red on main for everyone.
+# The banner lists, in file order. This script is the one place that holds them.
 VARIABLE_BANNERS=("Common" "Foundation inputs" "EKS cluster" "Ingress" "Nodes" "Cluster controllers" "Chart repositories" "Chart versions" "n8n resource requests and limits" "Execution settings" "Graceful shutdown" "Task runners" "RDS PostgreSQL" "ElastiCache Redis" "S3" "HPA: main pods" "HPA: webhook processor pods" "Observability" "Community packages" "Credential overwrites" "External Secrets" "KEDA: worker pods" "Pod DNS" "Worker pools")
 OUTPUT_BANNERS=("App DNS" "Secrets" "Infrastructure")
 BANNER_LOOSE_RE='^#[[:space:]]+[─—-]'
@@ -100,7 +94,7 @@ done
 
 if [[ "$fail" -ne 0 ]]; then
   echo >&2
-  echo "See AGENTS.md, 'Clear documentation' > 'Variable/output banners', for the convention and current section list." >&2
+  echo "File each block under the banner for what it configures. The banner lists are at the top of this script." >&2
   exit 1
 fi
 

@@ -43,15 +43,13 @@ For critical issues with active exploitation, we move faster.
 
 ## Supported versions
 
-Only the most recent minor version receives security fixes. Older
-minor lines do not receive backports. See
-[README.md → Stability & versioning](./README.md#stability--versioning)
-for the versioning policy.
+Only the latest release of the current major version receives security
+fixes. See [README.md → Versions](./README.md#versions).
 
 | Version | Security fixes |
 | ------- | -------------- |
-| 0.6.x   | ✅ (current)   |
-| < 0.6   | ❌             |
+| 1.x     | ✅ (current)   |
+| < 1.0   | ❌             |
 
 ## Out of scope for this policy
 

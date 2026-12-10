@@ -392,7 +392,7 @@ check "autoscaling_maxima_fit_node_group_capacity" {
         "n8n_worker_keda_max_replicas, ${var.n8n_worker_keda_max_replicas}, and only counts while it stays above it), ",
       ]) : "",
       "or raise node_max / node_instance_type. ",
-      "See README.md → \"Sizing autoscaling against node capacity\".",
+      "See docs/troubleshooting.md.",
     ])
   }
 }

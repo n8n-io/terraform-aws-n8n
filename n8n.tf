@@ -69,7 +69,7 @@ locals {
 # A warning that fires on correct usage and passes the real error trains people
 # to ignore it, so the guidance lives where it can be read before the apply
 # instead: the variable description in variables.tf, the n8n_encryption_key
-# output description, and README.md.
+# output description, and docs/secrets.md.
 
 # ── Task runner auth token ─────────────────────────────────────────────────────
 # Generated once and stored in state. Used as the shared secret between the n8n
