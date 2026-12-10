@@ -3517,12 +3517,12 @@ variable "n8n_log_streaming_destinations_secret_ref" {
   description = "Existing Kubernetes Secret name and key, in the n8n namespace, holding the log streaming destinations as a JSON array string (the same shape n8n_log_streaming_destinations is JSON-encoded into, e.g. `[{\"type\":\"webhook\",\"url\":\"https://hooks.example.com/n8n\"}]`). Rendered into env.shared as a secretKeyRef reference for N8N_LOG_STREAMING_DESTINATIONS, which chart 2.0 places in each n8n container's explicit env list rather than the env ConfigMap. The module only passes the name and key: the value never enters Terraform state or the Helm release, and the module does not validate its contents. Mutually exclusive with a non-empty n8n_log_streaming_destinations. key defaults to \"destinations\" when omitted. The module does not verify that the Secret exists or carries the key: a missing key surfaces only as a pod stuck in CreateContainerConfigError. Ignored when n8n_log_streaming_managed_by_env = false."
   type = object({
     name = string
-    key  = optional(string)
+    key  = optional(string, "destinations")
   })
   default = null
 
   validation {
-    condition     = var.n8n_log_streaming_destinations_secret_ref != null ? length(var.n8n_log_streaming_destinations) == 0 : true
+    condition     = var.n8n_log_streaming_destinations_secret_ref == null ? true : nonsensitive(length(var.n8n_log_streaming_destinations) == 0)
     error_message = "Set at most one of n8n_log_streaming_destinations and n8n_log_streaming_destinations_secret_ref: both map to N8N_LOG_STREAMING_DESTINATIONS."
   }
 
@@ -3538,10 +3538,10 @@ variable "n8n_log_streaming_destinations_secret_ref" {
   validation {
     condition = (
       var.n8n_log_streaming_destinations_secret_ref == null ? true :
-      can(regex("^[-._a-zA-Z0-9]+$", coalesce(var.n8n_log_streaming_destinations_secret_ref.key, "destinations")))
-      && length(coalesce(var.n8n_log_streaming_destinations_secret_ref.key, "destinations")) <= 253
-      && !contains([".", ".."], coalesce(var.n8n_log_streaming_destinations_secret_ref.key, "destinations"))
-      && !startswith(coalesce(var.n8n_log_streaming_destinations_secret_ref.key, "destinations"), "..")
+      can(regex("^[-._a-zA-Z0-9]+$", var.n8n_log_streaming_destinations_secret_ref.key))
+      && length(var.n8n_log_streaming_destinations_secret_ref.key) <= 253
+      && !contains([".", ".."], var.n8n_log_streaming_destinations_secret_ref.key)
+      && !startswith(var.n8n_log_streaming_destinations_secret_ref.key, "..")
     )
     error_message = "n8n_log_streaming_destinations_secret_ref.key must be a valid Secret key of 253 characters or fewer: alphanumerics, '-', '_' and '.' only, and not \".\", \"..\" or a name starting with \"..\", which Kubernetes rejects."
   }

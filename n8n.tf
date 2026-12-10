@@ -149,7 +149,7 @@ locals {
       N8N_LOG_STREAMING_DESTINATIONS = {
         secretKeyRef = {
           name = var.n8n_log_streaming_destinations_secret_ref.name
-          key  = coalesce(var.n8n_log_streaming_destinations_secret_ref.key, "destinations")
+          key  = var.n8n_log_streaming_destinations_secret_ref.key
         }
       }
     },
