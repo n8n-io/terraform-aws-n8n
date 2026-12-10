@@ -1,7 +1,7 @@
 # ── App DNS ───────────────────────────────────────────────────────────────────
 
 output "certificate_arn" {
-  description = "ARN of the ACM certificate n8n is served with. When route53_zone_id is set this is the module-issued certificate, already validated, covering n8n_domain plus every entry in n8n_additional_domains. When certificate_arn is supplied instead, it is echoed back unchanged. A caller owning its own Ingress resources (create_ingress = false) attaches this to their alb.ingress.kubernetes.io/certificate-arn annotation, which lets the module issue and validate a multi-name certificate on their behalf rather than the caller hand-rolling one. Sourced from aws_acm_certificate_validation, so consuming it orders the caller's resources after validation completes."
+  description = "ARN of the ACM certificate n8n is served with: the module-issued certificate (covering n8n_domain and n8n_additional_domains) when route53_zone_id is set, otherwise var.certificate_arn unchanged. With create_ingress = false, attach it to your own Ingress through alb.ingress.kubernetes.io/certificate-arn. Available only once validation completes."
   value       = local.certificate_arn
 }
 
@@ -27,7 +27,7 @@ output "n8n_webhook_service_name" {
 }
 
 output "n8n_webhook_path_prefixes" {
-  description = "Path prefixes that must be routed to n8n_webhook_service_name rather than n8n_service_name. The main pods run with production webhooks disabled and serve none of these, so a request that reaches them never runs a workflow (a POST returns 404, a GET returns the editor HTML with a 200): /webhook, /webhook-waiting, /form, /form-waiting, /mcp, and the Slack and Telegram human-in-the-loop callbacks /webhook-waiting-slack and /webhook-waiting-telegram. The two callbacks are separate paths that the /webhook-waiting prefix does not match. Route all of them when building your own Ingress with create_ingress = false."
+  description = "Path prefixes to route to n8n_webhook_service_name instead of n8n_service_name, such as /webhook, /form and /mcp. The main pods serve none of them, so route every prefix in the list when you build your own Ingress with create_ingress = false. See docs/ingress.md."
   value       = local.n8n_webhook_path_prefixes
 }
 
@@ -45,7 +45,7 @@ output "n8n_url" {
 # Both values are sensitive — retrieve them with terraform output -raw <name>
 
 output "n8n_encryption_key" {
-  description = "n8n encryption key, back this up in a password manager. Losing it makes all stored credentials unreadable. Also the value to pass as var.n8n_encryption_key when restoring this database (e.g. an RDS snapshot) into a new stack, so the new deployment can still decrypt it. Null when n8n_encryption_key_secret_ref is set: the key then lives in a Secret the module never reads, so backing it up is the owner of that Secret's job. Also null when create_kubernetes_resources = false: the module generates no key in that mode and rejects var.n8n_encryption_key, so the cluster operator puts the key into the Secret the n8n_helm_values output names (n8n-enterprise-secrets, or the one n8n_encryption_key_secret_ref names) and backs it up from there, including when restoring a database."
+  description = "n8n encryption key. Back it up outside Terraform state: losing it makes all stored credentials unreadable. Pass it as var.n8n_encryption_key when restoring this database into a new stack. Null when n8n_encryption_key_secret_ref is set or create_kubernetes_resources = false; the key then lives only in the Secret you or the cluster operator manage."
   value       = local.n8n_encryption_key
   sensitive   = true
 }
@@ -64,7 +64,7 @@ output "rds_endpoint" {
 }
 
 output "redis_endpoint" {
-  description = "Redis host n8n and KEDA connect to. The single cache node's address by default; the replication group's primary endpoint when redis_high_availability_enabled or redis_transit_encryption_enabled is true, which is the name AWS repoints at the surviving node on failover; or the value of var.redis_host when create_elasticache = false. Reached over TLS and requiring redis_auth_token when redis_transit_encryption_enabled = true and redis_transit_encryption_mode = \"required\" (the default); with redis_transit_encryption_mode = \"preferred\", the transitional state used while migrating an existing replication group, the endpoint still accepts plaintext and there is no token."
+  description = "Redis host n8n and KEDA connect to: the cache node's address by default, the replication group's primary endpoint when redis_high_availability_enabled or redis_transit_encryption_enabled is true, or var.redis_host when create_elasticache = false. Requires TLS and redis_auth_token when transit encryption is on in \"required\" mode. See docs/redis-tls.md."
   value       = local.redis_host
 }
 
@@ -130,7 +130,7 @@ output "cluster_certificate_authority_data" {
 }
 
 output "node_group_role_arn" {
-  description = "IAM role ARN the EKS node group runs under, and therefore the principal the kubelet pulls container images as. Name it in a cross-account ECR repository policy to let this cluster pull a custom n8n image from a registry in another account, which is the mechanism to reach for there: an ECR authorization token lasts 12 hours, so an imagePullSecrets holding one goes stale long before the next apply. For registries that issue static credentials, use n8n_image_pull_secrets instead. Null when create_eks = false: the module creates no node group on that path, and an existing node group's role (if the caller even runs a conventional EKS-managed one) is not something this module can discover generically."
+  description = "IAM role ARN of the EKS node group, the principal the kubelet pulls container images as. Name it in a cross-account ECR repository policy to pull a custom n8n image from another account. For registries with static credentials, use n8n_image_pull_secrets. Null when create_eks = false. See docs/custom-images.md."
   value       = var.create_eks ? aws_iam_role.nodes[0].arn : null
 }
 
@@ -161,7 +161,7 @@ output "namespace" {
 }
 
 output "n8n_helm_values" {
-  description = "Values for the n8n Helm chart, as one YAML string: exactly what the module passes to its own n8n release. Meant for infrastructure-only mode (create_kubernetes_resources = false), where a cluster operator installs the chart: after terraform apply, pipe it to helm with terraform output -raw n8n_helm_values | helm upgrade --install ... --values -, or write it to a new file only you can read, such as one from mktemp, then install the chart from the n8n_chart_repository output at the n8n_chart_version output, as release n8n in the namespace output. The release name and namespace are fixed, because the S3 Pod Identity association and the object names in docs/infrastructure-only.md depend on them. In that mode the values name the Kubernetes Secrets the operator must create first, rather than carrying those Secrets' contents. They can still carry credentials: the value is marked sensitive because n8n_otel_exporter_otlp_headers and n8n_log_streaming_destinations render into it, and a literal credential placed in n8n_extra_env would too, so do not commit the file to Git without checking it. The content follows the chart's values schema and changes with n8n_chart_version; it is not part of this module's compatibility promise beyond being valid for that chart version. Unknown until apply when it embeds an endpoint the same apply creates."
+  description = "Values for the n8n Helm chart as one YAML string, exactly what the module passes to its own release. For infrastructure-only mode (create_kubernetes_resources = false): install the chart from n8n_chart_repository at n8n_chart_version, as release n8n in the namespace output. Sensitive: it can carry credentials from n8n_otel_exporter_otlp_headers, n8n_log_streaming_destinations and n8n_extra_env, so check it before you commit it. The content follows the chart's values schema and changes with n8n_chart_version. See docs/infrastructure-only.md."
   value       = local.n8n_helm_values
   sensitive   = true
 

@@ -43,7 +43,7 @@ variable "tags" {
 }
 
 variable "aws_partner_attribution_tag" {
-  description = "Value of the aws-apn-id tag added to every taggable AWS resource this module creates, and applied by the AWS Load Balancer Controller to the load balancers it creates and by the EBS CSI driver to the volumes it provisions. AWS Partner Revenue Measurement uses it to attribute their AWS spend to n8n as usage data. This input owns the tag: an aws-apn-id key in tags is ignored. Set to an empty string to remove the tag from the resources Terraform manages and stop new load balancers and volumes receiving it; EBS volumes that already exist keep it."
+  description = "Value of the aws-apn-id tag added to every taggable AWS resource the module creates, and to the load balancers and EBS volumes its controllers create. AWS uses it to attribute the resources' spend to n8n as an AWS Partner. Set to \"\" to remove the tag; an aws-apn-id key in tags is ignored, and EBS volumes that already exist keep it. See docs/partner-attribution-tag.md."
   type        = string
   default     = "pc:26au7o6cdeh7fqdt376h9m9xk"
   nullable    = false
@@ -113,7 +113,7 @@ variable "n8n_domain" {
 }
 
 variable "n8n_additional_domains" {
-  description = "Extra fully-qualified hostnames n8n should answer on, beyond n8n_domain. Added to the module-issued ACM certificate as subject alternative names and given a Route 53 validation record each. Requires the Route 53 path (route53_zone_id set); with a caller-supplied certificate_arn the module cannot add names to a certificate it did not issue, and a plan-time warning says so. With create_ingress = true each name also gets an alias A-record and an Ingress rule, so the module routes it end to end. With create_ingress = false the certificate still covers every name and every name is still validated: consume it through the certificate_arn output and attach it to your own Ingress resources, as examples/split-ingress does. n8n_domain stays canonical: it is the host the module sets editor.url to, and what n8n_additional_domains is defined against. Every name must live in the hosted zone given by route53_zone_id, since that is the zone all validation and alias records are written to. A name outside it fails the apply when Route 53 rejects the record as not permitted in the zone. Names in a second hosted zone need their own certificate and records, which the caller owns. Names are normalized to lowercase before use: ACM and Kubernetes both store them that way, and DNS is case-insensitive. Standard DNS limits apply to every entry: 253 characters in total, 63 per dot-separated label."
+  description = "Extra hostnames n8n answers on, beyond n8n_domain. Each is added to the module-issued ACM certificate and, with create_ingress = true, gets an alias record and an Ingress rule. Requires route53_zone_id, and every name must be in that hosted zone. With create_ingress = false, attach the certificate_arn output to your own Ingress. n8n_domain stays the canonical host."
   type        = list(string)
   default     = []
 
@@ -243,7 +243,7 @@ variable "route53_zone_id" {
 }
 
 variable "iam_permissions_boundary_arn" {
-  description = "ARN of an IAM policy to attach as the permissions boundary on every IAM role this module creates: the EKS cluster role, the EKS node role, the S3 Pod Identity role, the AWS Load Balancer Controller role, the Cluster Autoscaler role, the EBS CSI driver role, and the RDS Enhanced Monitoring role (that last one only exists when create_database = true). Many organizations enforce an SCP or IAM policy that requires every role created in-account to carry a permissions boundary; set this to satisfy that control. Missing even one role is enough for the apply to fail in such an account, so the propagation test asserts on all seven by name rather than on a hand-kept list. Leave null (the default) and every role is created without a boundary, exactly as before this input existed."
+  description = "ARN of an IAM policy to attach as the permissions boundary on every IAM role the module creates: EKS cluster, node, S3 Pod Identity, Load Balancer Controller, Cluster Autoscaler, EBS CSI driver and RDS Enhanced Monitoring. Set it when your organization requires a boundary on every role. Null (the default) creates the roles without one."
   type        = string
   default     = null
 
@@ -272,14 +272,14 @@ variable "kubernetes_version" {
 }
 
 variable "create_eks" {
-  description = "When true (the default), the module creates its own EKS cluster, node group, node IAM role, and Pod Identity Agent addon. Set to false to deploy onto an existing cluster named by existing_eks_cluster_name instead, e.g. one a platform team already provisions and runs company-wide. On that path the module still creates everything it always has around n8n itself (RDS, Redis, S3, the namespace, IAM roles and Pod Identity associations for n8n and the controllers it installs), it just stops owning the cluster and node group underneath all of that. Gated with count and a moved block, same pattern as create_database and create_s3_bucket. The EBS CSI driver addon and default gp3 StorageClass (modules/controllers/storage.tf) are gated separately, on their own create_ebs_csi input, since a shared existing cluster may already run a CSI driver while a freshly created one never does."
+  description = "When true (the default), the module creates the EKS cluster, node group, node IAM role and Pod Identity Agent addon. Set to false to deploy onto the existing cluster named by existing_eks_cluster_name. The module still creates RDS, Redis, S3, the namespace, and the IAM roles and Pod Identity associations for n8n and the controllers it installs. create_ebs_csi controls the EBS CSI driver separately. See docs/customer-managed-infrastructure.md."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "existing_eks_cluster_name" {
-  description = "Name of the existing EKS cluster to deploy onto. Required, and read with data.aws_eks_cluster, when create_eks = false; ignored when create_eks = true (the default), which check.existing_eks_cluster_name_requires_create_eks_false warns about, since that combination applies cleanly and builds a whole new cluster beside the one you named. The cluster must be in var.vpc_id (enforced with a hard plan-time failure) and must already have the eks-pod-identity-agent addon installed (the AWS provider itself fails the plan if it does not, reading data.aws_eks_addon.existing_pod_identity_agent). Everything else this module cannot verify about the cluster is listed on existing_eks_cluster_prerequisites_confirmed."
+  description = "Name of the existing EKS cluster to deploy onto. Required when create_eks = false and ignored otherwise. The cluster must be in var.vpc_id and must already run the eks-pod-identity-agent addon, or the plan fails. existing_eks_cluster_prerequisites_confirmed lists what the module cannot check."
   type        = string
   default     = null
 
@@ -294,7 +294,7 @@ variable "existing_eks_cluster_name" {
 # attestation gate.
 # tflint-ignore: terraform_unused_declarations
 variable "existing_eks_cluster_prerequisites_confirmed" {
-  description = "Required to be true when create_eks = false. An explicit attestation, not a rubber stamp: setting it to true is a claim that you have personally verified every item below, because none of them is checkable at plan time the way the cluster's Kubernetes version and VPC are. (1) Node capacity: the HPA/KEDA maxima this module computes (scaling.tf) assume the node group it creates itself; on an existing cluster running Karpenter, self-managed ASGs, Fargate, or any topology other than a plain EKS-managed node group, this module cannot see or validate schedulable capacity at all. (2) Cluster Autoscaler auto-discovery tags: aws_eks_node_group.n8n normally carries k8s.io/cluster-autoscaler/<cluster>=owned and k8s.io/cluster-autoscaler/enabled=true; an existing node group has no guarantee of carrying them, and this module cannot tag infrastructure it does not own. (3) API server reachability: this module sets no endpoint_private_access or endpoint_public_access, so it cannot tell you whether the existing cluster's API is reachable from wherever `terraform apply` runs, e.g. a private-only endpoint reachable only from inside the VPC or over a VPN. (4) Naming and identity collisions: the IAM role names, kube-system ServiceAccount names, and Pod Identity associations this module creates for n8n and any install_* controller it installs are not checked against what may already exist on a shared cluster. Storage is deliberately not on this list: create_ebs_csi (default true) lets you opt the EBS CSI addon and gp3 StorageClass out entirely if the existing cluster already provides its own, rather than asking you to merely attest to the risk. Ingress is also not on this list, for the opposite reason: there is currently no toggle that lets create_ingress = true trust an already-working LBC on the existing cluster the way create_ebs_csi trusts an already-working CSI driver -- install_lbc = false is hard-rejected whenever create_ingress = true, full stop, regardless of this attestation. See docs/customer-managed-infrastructure.md's \"create_eks = false + create_ingress = true\" section."
+  description = "Must be true when create_eks = false. Setting it confirms you have checked what the module cannot verify on a cluster it does not own: (1) the cluster has schedulable node capacity for the HPA and KEDA maximums; (2) its node groups carry the Cluster Autoscaler auto-discovery tags (k8s.io/cluster-autoscaler/<cluster>=owned and k8s.io/cluster-autoscaler/enabled=true); (3) its API server is reachable from where terraform apply runs; (4) the IAM role, ServiceAccount and Pod Identity association names the module creates do not collide with existing ones. See docs/customer-managed-infrastructure.md."
   type        = bool
   default     = false
   nullable    = false
@@ -306,7 +306,7 @@ variable "existing_eks_cluster_prerequisites_confirmed" {
 }
 
 variable "create_ebs_csi" {
-  description = "When true (the default), the module installs the aws-ebs-csi-driver addon and a default gp3 StorageClass (modules/controllers/storage.tf), so any PVC-using workload deployed beside n8n has working persistence out of the box. Set to false to skip both, e.g. when create_eks = false and the existing cluster you are deploying onto already runs its own CSI driver and default StorageClass: installing a second aws-ebs-csi-driver addon on a cluster that already has one fails outright rather than degrading gracefully. Also gates the CSI driver's IAM role and its AmazonEBSCSIDriverPolicy attachment (modules/controllers/iam.tf), whose only consumer is the addon's Pod Identity association, so false leaves behind no role that nothing can assume. Independent of create_eks; a freshly created cluster (create_eks = true, the default) never has a CSI driver of its own, so leave this at its default in that case. check.existing_eks_cluster_needs_its_own_storage_toggle warns if create_eks = false and this is still left at its default."
+  description = "When true (the default), the module installs the aws-ebs-csi-driver addon, its IAM role and a default gp3 StorageClass. Set to false when create_eks = false and the existing cluster already runs its own CSI driver: installing a second aws-ebs-csi-driver addon fails. Leave it true on a cluster the module creates."
   type        = bool
   default     = true
   nullable    = false
@@ -324,7 +324,7 @@ variable "n8n_webhook_url" {
 }
 
 variable "n8n_license_key" {
-  description = "n8n license activation key. The default multi-main topology requires Enterprise with feat:multipleMainInstances; Business is supported with n8n_main_hpa_min_replicas = 1. Get one at https://n8n.io/pricing. Must be null when create_kubernetes_resources = false. Otherwise required unless n8n_license_key_secret_ref points at an existing Kubernetes Secret that already carries it, or n8n_license_cert_secret_ref points at a caller-managed Secret holding an offline license certificate (N8N_LICENSE_CERT) for air-gapped or egress-restricted clusters that cannot reach n8n's license server, in which case leave this null. Setting more than one of the three is rejected at plan time; see n8n_license_key_secret_ref, which owns that validation to avoid a variable-validation dependency cycle among them."
+  description = "n8n license activation key. The default multi-main topology needs an Enterprise license; a Business license works with n8n_main_hpa_min_replicas = 1. Set exactly one of this, n8n_license_key_secret_ref or n8n_license_cert_secret_ref. Must be null when create_kubernetes_resources = false. See docs/license.md."
   type        = string
   sensitive   = true
   default     = null
@@ -338,7 +338,7 @@ variable "n8n_license_key" {
 }
 
 variable "n8n_license_key_secret_ref" {
-  description = "Existing Kubernetes Secret carrying the n8n license key, instead of supplying the value through n8n_license_key. The same topology requirements apply: Enterprise with feat:multipleMainInstances for multi-main, or Business with n8n_main_hpa_min_replicas = 1. name is the Secret's name in var.namespace; key defaults to \"license-key\", matching the chart's own license.existingSecret.key default, and can be overridden if the Secret you already sync uses a different key name. Null (the default) changes nothing: the module keeps writing the value from n8n_license_key into kubernetes_secret.n8n as it always has. The module does not verify that the named Secret exists or carries this key: a typo surfaces only as a pod stuck in CreateContainerConfigError naming the missing key, not as a Terraform error, because reading the Secret's data to check would put the credential back in Terraform state, which defeats the reason this input exists. Mutually exclusive with n8n_license_key and n8n_license_cert_secret_ref. Exactly one of the three must be set, so one can never silently win over the others, and setting none is also rejected since a license credential is otherwise required. With create_kubernetes_resources = false the rule is different: n8n_license_key is rejected, at most one of the two references may be set, and none is accepted, in which case the Helm values name the operator-created Secret n8n-enterprise-secrets with the key N8N_LICENSE_ACTIVATION_KEY. All three checks live here rather than split across the variables, which would form a validation dependency cycle. kubernetes_secret.n8n exists whenever it still holds at least one of the encryption key or the license key, so setting n8n_encryption_key_secret_ref at the same time as leaving this null does not take that Secret away from the license key: chart 2.0's secretRefs.existingSecret (n8n.tf) reads only N8N_ENCRYPTION_KEY from it, independently of license.existingSecret, which this input and kubernetes_secret.n8n feed instead."
+  description = "Existing Kubernetes Secret in var.namespace that holds the n8n license key, used instead of n8n_license_key. key defaults to \"license-key\". Set exactly one of n8n_license_key, this, or n8n_license_cert_secret_ref; with create_kubernetes_resources = false, set at most one of the two references. The module does not check the Secret: a wrong name or key shows up as a pod in CreateContainerConfigError. See docs/license.md."
   type = object({
     name = string
     key  = optional(string)
@@ -364,7 +364,7 @@ variable "n8n_license_key_secret_ref" {
 }
 
 variable "n8n_license_cert_secret_ref" {
-  description = "Existing Kubernetes Secret name and key holding a base64-encoded n8n Enterprise offline license certificate (N8N_LICENSE_CERT), for air-gapped or egress-restricted clusters that cannot reach n8n's license server to activate a key. Mutually exclusive with n8n_license_key and n8n_license_key_secret_ref. Exactly one of the three must be set, or at most one of the two references when create_kubernetes_resources = false (see n8n_license_key_secret_ref, which owns that validation). The module does not read the Secret's value; Terraform renders only the name and key into the chart's env.shared map as a secretKeyRef reference (n8n.tf), not into the chart's license.existingSecret block, which only ever maps to N8N_LICENSE_ACTIVATION_KEY. license.enabled still renders true on this path because the chart also gates N8N_MULTI_MAIN_SETUP_ENABLED on license.enabled, independent of which credential backs it. key defaults to \"cert\" when omitted."
+  description = "Existing Kubernetes Secret that holds a base64-encoded offline license certificate (N8N_LICENSE_CERT), for clusters that cannot reach n8n's license server. key defaults to \"cert\". Mutually exclusive with n8n_license_key and n8n_license_key_secret_ref. The module does not read or check the Secret. See docs/license.md."
   type = object({
     name = string
     key  = optional(string)
@@ -391,7 +391,7 @@ variable "n8n_license_cert_secret_ref" {
 }
 
 variable "n8n_encryption_key" {
-  description = "N8N_ENCRYPTION_KEY value. Leave null (the default) to let the module generate one with random_id (32 bytes, rendered as 64 hex characters), matching every deployment's behavior before this input existed. THIS IS NOT A ROTATION MECHANISM. n8n's own docs describe this as the instance's master key, set once at deployment time, and state plainly that it never changes; a second, distinct key (the data encryption key, stored in the database and itself encrypted by this one) is what n8n's own key-rotation feature (N8N_ENV_FEAT_ENCRYPTION_KEY_ROTATION, a one-way operation with no rollback) actually rotates, unrelated to this input. Setting this variable to a NEW value against a database that already holds credentials encrypted under a DIFFERENT key does not migrate or re-encrypt anything: n8n reads the new key, the stored credentials were written under the old one, and every one of them becomes permanently unreadable with no n8n-side recovery path. The only supported uses of a non-null value are (1) the first deployment against a brand-new, empty database, where there is nothing yet encrypted to mismatch, and (2) restoring the EXACT ORIGINAL key into a rebuilt stack pointed at a database that already holds credentials encrypted under that same original key: a rebuilt cluster, a cross-region standby, or any fresh terraform apply reattaching to an existing RDS instance or snapshot. Retrieve that original value beforehand with `terraform output -raw n8n_encryption_key` (or wherever it was backed up per that output's own warning); never invent a new one for an existing database. Must be exactly 64 hexadecimal characters (32 bytes) to match the shape n8n and the chart expect and what random_id has always produced; a shorter or non-hex value is rejected at plan time rather than reaching n8n and failing less legibly there. Kept as a static input compared at plan time (`== null`) rather than left to a resource distinction, because gating `random_id.n8n_encryption_key`'s `count` on it is what lets Terraform decide at plan time whether to generate a key at all, and a `moved` block in refactoring.tf absorbs the resulting address change for every deployment that leaves this null, so upgrading onto this input is a no-op as long as the value is not set. Leave this null as well when n8n_encryption_key_secret_ref is set instead; setting both is rejected at plan time."
+  description = "N8N_ENCRYPTION_KEY value: exactly 64 hexadecimal characters. Leave null (the default) and the module generates one. This is not a rotation mechanism: changing the key on a database that already holds credentials makes every one of them permanently unreadable. Set it only for a first deployment against an empty database, or to restore the original key (from terraform output -raw n8n_encryption_key) into a rebuilt stack. Mutually exclusive with n8n_encryption_key_secret_ref."
   type        = string
   sensitive   = true
   default     = null
@@ -408,7 +408,7 @@ variable "n8n_encryption_key" {
 }
 
 variable "n8n_encryption_key_secret_ref" {
-  description = "Existing Kubernetes Secret carrying N8N_ENCRYPTION_KEY, instead of supplying the value through n8n_encryption_key. Different in shape from the other three secret-reference inputs below: the chart's secretRefs.existingSecret (n8n.tf) names a Secret that the chart reads N8N_ENCRYPTION_KEY from by one hardcoded key name, so your Secret only needs to carry that one key -- chart 2.0 no longer reads N8N_HOST, N8N_PORT or N8N_PROTOCOL from it at all (n8n-io/n8n-hosting decisions/0012-env-as-per-component-maps.md); those three are set elsewhere now (N8N_PORT from the chart's own service.port, and the module's editor.url/webhook.url values cover what N8N_HOST and N8N_PROTOCOL used to), and your existing Secret needs no change if it still carries them, since the chart simply stops reading those keys. key defaults to \"N8N_ENCRYPTION_KEY\" and exists only for shape parity with the other three secret-reference inputs: the chart hardcodes the key name it reads on this path, so this module rejects any other value at plan time rather than silently ignoring it. Setting this input gates kubernetes_secret.n8n's encryption-key data to nothing, but that Secret still exists and still carries the license key whenever n8n_license_key_secret_ref and n8n_license_cert_secret_ref are both left null: chart 2.0's secretRefs.existingSecret and license.existingSecret are two independent values, so the two no longer have to share one Secret the way a four-key Secret once forced them to. The task runner auth token is unaffected: it lives in its own module-managed Secret, kubernetes_secret_v1.n8n_task_runner_token, which taskRunners.authToken.existingSecret points at regardless of this input. Setting this alongside n8n_encryption_key is rejected at plan time. The module does not verify that the referenced Secret exists or carries the required key: a missing key surfaces only as a pod stuck in CreateContainerConfigError, not as a Terraform error."
+  description = "Existing Kubernetes Secret that holds the n8n encryption key under the key N8N_ENCRYPTION_KEY, used instead of n8n_encryption_key. key must stay at its default, \"N8N_ENCRYPTION_KEY\". Mutually exclusive with n8n_encryption_key. The module does not check the Secret: a missing key shows up as a pod in CreateContainerConfigError. Back the key up yourself, because the n8n_encryption_key output is then null."
   type = object({
     name = string
     key  = optional(string)
@@ -431,7 +431,7 @@ variable "n8n_encryption_key_secret_ref" {
 }
 
 variable "n8n_license_detach_floating_on_shutdown" {
-  description = "Whether n8n main pods detach their floating license entitlement on shutdown. Maps to N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN. n8n's upstream default is true, which is safe for a single main but breaks multi-main (n8n_main_hpa_min_replicas > 1, the module default): the leader main detaches on shutdown and zeroes the shared floating cert in the database, so any fresh main pod that starts as a follower reads the zeroed cert, fails the init-time license gate, and crash-loops — which can push a Helm release with atomic on (n8n_helm_atomic = true) into a stuck pending-rollback state (see docs/troubleshooting.md and <https://github.com/n8n-io/terraform-aws-n8n/issues/49>). The module defaults this to false, overriding n8n's own default, because all mains share the same device fingerprint: a single floating seat is reused across restarts and nothing leaks. Set to true only to restore n8n's upstream behavior, and only for single-main deployments. On the single-main path (n8n_main_hpa_min_replicas = 1) this crash-loop cannot happen at all — there is no follower to race — so the default of false is harmless there too and is left in place for one uniform behavior regardless of topology."
+  description = "Whether n8n main pods release their floating license on shutdown (N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN). Defaults to false, unlike n8n's own default of true: with more than one main, true makes restarted mains fail the license check and crash-loop. Set to true only on a single-main deployment. See docs/troubleshooting.md."
   type        = bool
   default     = false
 }
@@ -439,14 +439,14 @@ variable "n8n_license_detach_floating_on_shutdown" {
 # ── EKS cluster ───────────────────────────────────────────────────────────────
 
 variable "eks_secrets_encryption_enabled" {
-  description = "When true (the default), envelope-encrypt Kubernetes Secrets and the EKS control-plane CloudWatch log group with a module-created Customer Managed KMS Key (aws_kms_key.eks). Clears Checkov findings CKV_AWS_58 and CKV_AWS_158. The supported AWS provider associates encryption with an existing unencrypted cluster in place; disabling it again is irreversible in EKS and therefore forces cluster replacement; because the node group is create-before-destroy and Terraform applies that to the cluster too, the cluster's fixed name makes that apply fail with a name conflict instead of deleting the cluster. Turning encryption off on an existing cluster is therefore not supported through this module; an unencrypted cluster means a new cluster under a different cluster_name and migrating workloads to it. Set to false before the first apply to preserve current behavior on a pre-existing cluster without secrets encryption. The CMK rotates annually and uses a 7-day deletion window (AWS minimum)."
+  description = "When true (the default), encrypts Kubernetes Secrets and the EKS control-plane log group with a module-created KMS key (annual rotation, 7-day deletion window). You can turn it on for an existing cluster in place, but you cannot turn it off again: an unencrypted cluster then means a new cluster under a different cluster_name. Set to false before the first apply if you need an unencrypted cluster. See docs/build-time-decisions.md."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "eks_network_policy_enabled" {
-  description = "When true, the module adopts the cluster's vpc-cni into an EKS-managed aws_eks_addon (resolve_conflicts_on_create = \"OVERWRITE\", needed because EKS bootstraps vpc-cni as a self-managed workload at cluster creation) and sets configuration_values to enable the VPC CNI's native Kubernetes NetworkPolicy enforcement (enableNetworkPolicy = \"true\"). Requires kubernetes_version 1.27 or later, enforced at plan time by this variable's validation. That is this module's minor-version floor, not a full compatibility check: AWS's current guide (https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy-configure.html) lists 1.26.7 on platform version eks.6, or 1.27.4 on eks.5, as the minimum, and the validation cannot see patch or platform versions. New EKS clusters start on the latest platform version for their Kubernetes version. It also requires a VPC CNI build with network policy support: the same guide enables it with v1.14.0-eksbuild.3 in its steps and states 1.21.0 or later for standard and admin network policies. The module leaves addon_version unpinned, like every other addon it installs (see docs/versioning.md), so EKS selects its default build for the cluster's Kubernetes version when the addon is created. This toggle only turns on the enforcement engine: it creates no Kubernetes NetworkPolicy objects, write your own once enabled, the same split terraform-azurerm-n8n's aks_network_policy documents. Enforcement applies to every NetworkPolicy in the cluster, not only to n8n's namespace. Adopting an unmanaged vpc-cni with OVERWRITE replaces its configuration with the addon's own defaults plus this module's single enableNetworkPolicy key (on a live EKS 1.35 cluster, for example, the addon also added a CLUSTER_ENDPOINT environment variable to aws-node), discarding hand-edited aws-node DaemonSet settings (e.g. WARM_IP_TARGET, ENABLE_PREFIX_DELEGATION) that were never backed by a Terraform-managed addon. resolve_conflicts_on_update = \"OVERWRITE\" applies the same reset whenever the module later updates the addon. The module exposes no other vpc-cni settings, so while this is true vpc-cni cannot be tuned through this module; if you need other vpc-cni settings, leave this false and manage the addon yourself, as described below. Setting this back to false does not disable enforcement. It destroys aws_eks_addon.vpc_cni with preserve = true (eks.tf), so EKS stops managing vpc-cni but leaves the running DaemonSet and its configuration in place as a self-managed installation, enforcement included, which keeps pod networking up on existing and new nodes. To turn enforcement off, follow AWS's procedure (https://docs.aws.amazon.com/eks/latest/userguide/network-policy-disable.html): delete every NetworkPolicy first, then set --enable-network-policy=false on the aws-network-policy-agent container. The default, false, leaves EKS's own self-managed vpc-cni untouched on a cluster where this was never true, with zero plan diff for every existing caller. Ignored when create_eks = false (check.existing_eks_cluster_needs_its_own_network_policy_toggle warns): the module manages no vpc-cni addon on an existing cluster, and the kubernetes_version validation is skipped on that path. Also incompatible with any root module that already manages its own aws_eks_addon for the same cluster's vpc-cni, such as examples/large's WARM_ENI_TARGET/WARM_IP_TARGET tuning: AWS rejects a second Terraform resource claiming the same addon with a ResourceInUseException. If you already manage vpc-cni yourself, leave this false and fold enableNetworkPolicy = \"true\" into your own configuration_values instead."
+  description = "When true, the module manages vpc-cni as an EKS addon and turns on the VPC CNI's Kubernetes NetworkPolicy enforcement for the whole cluster. It creates no NetworkPolicy objects; write your own. Requires kubernetes_version 1.27 or later. Adopting vpc-cni resets hand-edited aws-node settings (such as WARM_IP_TARGET) to the addon defaults, and setting this back to false does not turn enforcement off. Ignored when create_eks = false. Do not use it in a root module that manages its own vpc-cni addon. See docs/networking.md."
   type        = bool
   default     = false
   nullable    = false
@@ -496,7 +496,7 @@ variable "cluster_endpoint_public_access_cidrs" {
 }
 
 variable "cluster_endpoint_private_access" {
-  description = "Whether the EKS API server endpoint is also reachable from inside the VPC. Defaults to false, matching the module's existing behavior. When false, in-VPC traffic (worker nodes' kubelet connections included) reaches the control plane over the public endpoint via NAT; when true, the endpoint resolves to private IPs inside the VPC and that traffic stays in the VPC. Set to true to keep kubectl working from inside the VPC/VPN while restricting or disabling public access. At least one of cluster_endpoint_public_access or cluster_endpoint_private_access must be true."
+  description = "Whether the EKS API server endpoint is also reachable from inside the VPC on private IPs. Defaults to false: in-VPC traffic, including the nodes' kubelets, then reaches the control plane over the public endpoint. Set to true before you restrict or disable public access. At least one of cluster_endpoint_public_access and cluster_endpoint_private_access must be true."
   type        = bool
   default     = false
   nullable    = false
@@ -511,14 +511,14 @@ variable "cluster_endpoint_private_access" {
 }
 
 variable "create_namespace" {
-  description = "When true (the default), the module creates the Kubernetes namespace named by var.namespace. Set to false to deploy into a namespace that already exists, e.g. one a platform team created with its own resource quotas, labels, or network policies. The module does not validate that the namespace exists; the apply fails on the first resource that references it if it does not. Kept as a static boolean rather than checking for the namespace's existence because count expressions cannot depend on values computed at apply time."
+  description = "When true (the default), the module creates the namespace named by var.namespace. Set to false to deploy into a namespace that already exists. The module does not check that it exists; the apply fails on the first resource that needs it."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "create_kubernetes_resources" {
-  description = "When true (the default), the module creates everything it always has inside the cluster. Set to false for infrastructure-only mode: the module then makes no call to the Kubernetes API and creates no kubernetes_* or helm_* resource, Helm releases included, so a cluster operator installs the controllers and n8n with tooling of their own (Helm, Argo CD, Flux). Skipped in that mode: the n8n Helm release, the namespace, every Secret, the ServiceAccount, the webhook HorizontalPodAutoscaler, both PodDisruptionBudgets, the Ingress with its Route 53 alias records, the redis_exporter, the gp3 StorageClass, and the Load Balancer Controller, Cluster Autoscaler, metrics-server and KEDA releases. It overrides install_lbc, install_cluster_autoscaler, install_metrics_server, install_keda, create_namespace, create_ingress, n8n_webhook_hpa_enabled, n8n_webhook_pdb_enabled, n8n_worker_pdb_enabled, lbc_pdb_enabled, redis_exporter_enabled and the StorageClass half of create_ebs_csi without a warning, whatever they are set to. Apart from the Route 53 alias records, which point at the load balancer of the Ingress the module no longer creates, the AWS side is not affected, and each AWS resource keeps following the input that already controls it: the EKS cluster, node group and EKS add-ons (create_eks; create_ebs_csi for the EBS CSI driver), RDS (create_database), ElastiCache (create_elasticache), S3 (create_s3_bucket), the ACM certificate (route53_zone_id), and the IAM roles and Pod Identity associations, including the ones the operator's controllers and n8n use. On an existing cluster (create_eks = false) the controller IAM still follows install_lbc and install_cluster_autoscaler. The n8n_helm_values output carries the chart values the operator installs with, as release n8n in var.namespace; the inputs that configure n8n itself keep shaping them. The operator owns the application secrets: the module generates no encryption key or task runner token, and n8n_license_key and n8n_encryption_key must be null. The kubernetes, helm and time providers are still downloaded by terraform init. For new deployments only: setting this to false on a running deployment makes Terraform uninstall n8n and the controllers and delete the Secrets and the namespace it created, with everything in that namespace, including Secrets named through a *_secret_ref input, and it does not hand anything over. Back up the n8n encryption key outside the cluster first. See docs/infrastructure-only.md for the Secrets, ServiceAccounts and other objects the operator creates, and for the teardown order."
+  description = "When true (the default), the module installs the controllers and n8n in the cluster. Set to false for infrastructure-only mode: the module creates AWS resources only, makes no call to the Kubernetes API, and a cluster operator installs n8n from the n8n_helm_values output. It overrides the install_* toggles, create_namespace and create_ingress without a warning, and n8n_license_key and n8n_encryption_key must be null. New deployments only: setting it to false on a running deployment uninstalls n8n and deletes the Secrets and namespace the module created. See docs/infrastructure-only.md."
   type        = bool
   default     = true
   nullable    = false
@@ -527,13 +527,13 @@ variable "create_kubernetes_resources" {
 # ── Ingress ───────────────────────────────────────────────────────────────────
 
 variable "create_ingress" {
-  description = "When true (the default), the module creates the ALB Ingress that fronts n8n: a single internet-facing ALB routing /webhook to the webhook processors and / to the mains. Set to false to supply your own, customer-managed Ingress resources instead, for example the two-ALB split where an internet-facing ALB serves /webhook and a separate internal (VPN-only) ALB serves the admin UI. When false the module also skips the Route 53 alias A-record and the ALB lookup behind it, since there is no module-owned ALB to point at; the ACM certificate is still issued when route53_zone_id is set. Point your own Ingresses at the module-created Services n8n_service_name and n8n_webhook_service_name, both on port 5678. Kept as a static boolean because count expressions cannot depend on values computed at apply time."
+  description = "When true (the default), the module creates one internet-facing ALB Ingress that routes the webhook paths to the webhook processors and everything else to the mains. Set to false to supply your own Ingress, pointed at the n8n_service_name and n8n_webhook_service_name Services on port 5678. The module then skips the Route 53 alias record but still issues the ACM certificate when route53_zone_id is set. See docs/ingress.md."
   type        = bool
   default     = true
 }
 
 variable "ingress_scheme" {
-  description = "ALB scheme for the module-managed Ingress: internet-facing (the default) or internal. Use internal to keep n8n reachable only from within the VPC and any peered/VPN networks. Ignored when create_ingress = false. An internal scheme makes the Route 53 alias record resolve to private addresses, which is the intended behavior for a private deployment. An ALB's scheme is immutable once created; changing this on an existing deployment makes the AWS Load Balancer Controller delete and recreate the ALB, which drops the DNS target until the new one is provisioned. See docs/build-time-decisions.md."
+  description = "ALB scheme for the module-managed Ingress: internet-facing (the default) or internal, which keeps n8n reachable only from the VPC and networks connected to it. Changing it on an existing deployment deletes and recreates the ALB, with downtime until DNS points at the new one. Ignored when create_ingress = false. See docs/build-time-decisions.md."
   type        = string
   default     = "internet-facing"
 
@@ -544,7 +544,7 @@ variable "ingress_scheme" {
 }
 
 variable "alb_inbound_cidrs" {
-  description = "IPv4 CIDR blocks allowed to reach the module-managed ALB, rendered into alb.ingress.kubernetes.io/inbound-cidrs. Empty (the default) omits the annotation, leaving the AWS Load Balancer Controller default of 0.0.0.0/0, so the ALB accepts connections from anywhere. IMPORTANT: the module-managed ALB serves the webhook path prefixes as well as the editor UI, and this restriction applies to the whole load balancer rather than per path, so it blocks inbound production webhooks from third-party senders (Slack, Stripe, GitHub, Telegram) as surely as it blocks a browser. Use it when nothing external needs to call in, or when every sender is on a known range. To lock down the editor while keeping webhooks public, run two load balancers instead: see examples/split-ingress. This narrows an internet-facing ALB; it is not the same as ingress_scheme = \"internal\", which moves the ALB into private subnets and off public DNS. The restriction applies to every listen port, so port 80 (the HTTPS redirect) is filtered too. IPv4 only, matching the ALB this module builds: it leaves the controller's default ipv4 address type in place, so an IPv6 rule would never match a client. A dualstack ALB needs a VPC and subnets with IPv6 CIDRs, which the module does not create; set the whole allow-list on the annotation through ingress_annotations if you run one. LBC ignores this annotation when alb.ingress.kubernetes.io/security-groups is set through ingress_annotations, because the caller then owns the security group. An IngressClassParams setting spec.inboundCIDRs does replace this annotation rather than merging with it, but only for an Ingress the controller classifies through spec.ingressClassName; the module-managed Ingress also carries the legacy kubernetes.io/ingress.class annotation, which the controller matches first, so a populated IngressClassParams cannot override this input. See docs/troubleshooting.md, which has the kubectl commands and covers the caller-owned Ingresses that are exposed. LBC also reverts hand-edits to the security group it manages, so widening the range back after locking yourself out is a terraform apply, not a console fix. Ignored when create_ingress = false."
+  description = "IPv4 CIDR blocks allowed to reach the module-managed ALB (alb.ingress.kubernetes.io/inbound-cidrs). Empty (the default) allows 0.0.0.0/0. The restriction covers the whole load balancer, so it also blocks webhooks from third-party senders outside the ranges; to restrict only the editor, see examples/split-ingress. Has no effect when ingress_annotations sets alb.ingress.kubernetes.io/security-groups. Ignored when create_ingress = false. See docs/ingress.md."
   type        = list(string)
   default     = []
   nullable    = false
@@ -569,7 +569,7 @@ variable "alb_inbound_cidrs" {
 }
 
 variable "alb_inbound_prefix_list_ids" {
-  description = "VPC managed prefix list IDs allowed to reach the module-managed ALB, rendered into alb.ingress.kubernetes.io/security-group-prefix-lists. Empty (the default) omits the annotation. Carries the same blast radius as alb_inbound_cidrs: the restriction covers the whole ALB, webhook paths included, so third-party webhook senders outside the lists stop reaching n8n. Preferred over alb_inbound_cidrs when the allowed ranges are already maintained as a prefix list, or shared across load balancers and security groups: the list is edited in one place and every reference follows, instead of re-applying this module for a range change. Combines with alb_inbound_cidrs, which is a union rather than an intersection. Mind the security group quota: a rule referencing a prefix list counts against the rules-per-security-group quota (default 60, quota code L-0EA8095F) by the list's max-entries weight rather than as one rule, once per listen port, and this ALB listens on 80 and 443, so everything counts twice. Keep 2 x (combined list weight + number of alb_inbound_cidrs entries) at or under the quota. A list too heavy to fit, and most AWS-managed lists are (the CloudFront origin-facing list weighs 55, needing 110 rules of the default 60 by itself), takes the ALB offline for every source instead of failing the apply: the controller revokes the existing rules first, then RulesPerSecurityGroupLimitExceeded stops it from authorizing the new ones, and the security group is left with no ingress rules at all, webhooks included, while terraform apply reports success. Verified live against LBC v3.5.0. Recovery is shrinking the lists (or raising the quota) and re-applying; see docs/troubleshooting.md. LBC ignores this annotation when alb.ingress.kubernetes.io/security-groups is set through ingress_annotations. An IngressClassParams setting spec.prefixListsIDs replaces this annotation rather than merging with it, but cannot reach the module-managed Ingress, for the reason given on alb_inbound_cidrs; see docs/troubleshooting.md. Ignored when create_ingress = false."
+  description = "VPC managed prefix list IDs allowed to reach the module-managed ALB (alb.ingress.kubernetes.io/security-group-prefix-lists), in addition to alb_inbound_cidrs. It restricts the whole ALB, webhooks included. Each list counts against the rules-per-security-group quota (default 60) by its max-entries weight, twice (ports 80 and 443). A list that does not fit leaves the ALB with no ingress rules while terraform apply reports success. Ignored when create_ingress = false. See docs/troubleshooting.md."
   type        = list(string)
   default     = []
   nullable    = false
@@ -581,13 +581,13 @@ variable "alb_inbound_prefix_list_ids" {
 }
 
 variable "ingress_annotations" {
-  description = "Extra annotations for the module-managed Ingress, merged over the module's defaults (last write wins). Use this for AWS Load Balancer Controller features the module has no opinion on: alb.ingress.kubernetes.io/wafv2-acl-arn, subnets, security-groups, load-balancer-name, group.name, access log settings. Overriding alb.ingress.kubernetes.io/target-group-attributes drops the session stickiness that keeps WebSocket connections pinned to one main pod; re-include stickiness.enabled=true if you set it. Prefer ingress_scheme over setting alb.ingress.kubernetes.io/scheme here, alb_ssl_policy over setting alb.ingress.kubernetes.io/ssl-policy here, and alb_inbound_cidrs / alb_inbound_prefix_list_ids over setting alb.ingress.kubernetes.io/inbound-cidrs or security-group-prefix-lists here, because setting both raises a plan-time warning. Ignored when create_ingress = false. Also the fix for a real subnet auto-discovery gap when two deployments of this module share one VPC (e.g. redis_host / db_host / existing_s3_bucket_name pointed at another deployment's real infrastructure, per docs/customer-managed-infrastructure.md): the Load Balancer Controller's own auto-discovery treats a subnet already tagged kubernetes.io/cluster/<other-name>=shared as ineligible for THIS cluster, not shareable, even though the same subnet still carries the kubernetes.io/role/elb / role/internal-elb tags LBC's docs describe as sufficient -- confirmed live (\"couldn't auto-discover subnets: ... N are tagged for other clusters\"). Set alb.ingress.kubernetes.io/subnets = \"<id>,<id>\" here to bypass auto-discovery entirely rather than re-tagging the other deployment's already-running subnets."
+  description = "Extra annotations for the module-managed Ingress, merged over the module's defaults. Use it for Load Balancer Controller settings such as wafv2-acl-arn, subnets, security-groups or group.name. If you override alb.ingress.kubernetes.io/target-group-attributes, include stickiness.enabled=true or WebSocket connections lose session stickiness. Prefer ingress_scheme, alb_ssl_policy, alb_inbound_cidrs and alb_inbound_prefix_list_ids to their annotations. Ignored when create_ingress = false. See docs/ingress.md."
   type        = map(string)
   default     = {}
 }
 
 variable "alb_ssl_policy" {
-  description = "TLS negotiation policy for the ALB HTTPS listener, wired to alb.ingress.kubernetes.io/ssl-policy. Defaults to a current, modern policy (ELBSecurityPolicy-TLS13-1-2-2021-06) so the negotiated policy is explicit and pinned in Terraform rather than left to whatever the ALB defaults to, which AWS can change without notice. Set this to any AWS-published ELB security policy name (e.g. one of the `ELBSecurityPolicy-TLS13-1-2-*` or `ELBSecurityPolicy-FS-1-2-*` families) to match a compliance baseline such as TLS 1.2 minimum or TLS 1.3-only. Ignored when create_ingress = false, or when ingress_annotations sets alb.ingress.kubernetes.io/ssl-policy directly (last write wins; the module warns when that happens)."
+  description = "TLS policy for the ALB HTTPS listener (alb.ingress.kubernetes.io/ssl-policy). Accepts any AWS-published ELB security policy name. Ignored when create_ingress = false or when ingress_annotations sets the same annotation."
   type        = string
   default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 
@@ -598,7 +598,7 @@ variable "alb_ssl_policy" {
 }
 
 variable "n8n_proxy_hops" {
-  description = "Number of trusted reverse-proxy hops in front of n8n, rendered as N8N_PROXY_HOPS on every n8n pod (main, worker, webhook processor) via env.shared. n8n passes it to Express's trust proxy setting, which uses it to pick the client IP out of X-Forwarded-For; any value of 1 or more also makes n8n honor X-Forwarded-Proto. Count every proxy on the client's path that adds an X-Forwarded-For entry (HTTP proxies such as CloudFront, an ALB or an Istio gateway do; a TCP passthrough NLB does not), whatever create_ingress is set to: an ALB alone (the module's own Ingress, or a caller-owned one) is 1, so the default fits it; CloudFront in front of the ALB, or an ALB in front of an Istio ingress gateway, is 2. Too low a value attributes every request to the nearest extra proxy's IP. A value above 1 is only safe when the inner proxy accepts traffic from the outer one alone (e.g. an ALB restricted to CloudFront, see alb_inbound_prefix_list_ids): otherwise a client that reaches the inner proxy directly can forge its IP through X-Forwarded-For. At any value of 1 or more, the same holds for anything that bypasses the declared proxy chain, such as an in-cluster caller reaching the n8n Services directly. Set 0 only when nothing proxies traffic to n8n. Reserved in n8n_managed_env_names, so n8n_extra_env, n8n_worker_extra_env and n8n_worker_pools[*].extra_env cannot set it."
+  description = "Number of trusted reverse proxies in front of n8n (N8N_PROXY_HOPS), which n8n uses to read the client IP from X-Forwarded-For. Count every proxy that adds an X-Forwarded-For entry: an ALB alone is 1 (the default); CloudFront or an Istio gateway plus an ALB is 2. Use a value above 1 only when the inner proxy accepts traffic from the outer one alone, or clients can forge their IP. Set 0 only when nothing proxies traffic to n8n. Cannot be set through n8n_extra_env."
   type        = number
   default     = 1
   nullable    = false
@@ -615,37 +615,17 @@ variable "n8n_proxy_hops" {
 
 variable "node_disk_size" {
   description = <<-EOT
-    Root EBS volume size in GiB for the EKS worker nodes. Leave null for the EKS
-    managed-node-group default, which is 20 GiB. Previously unsettable: the node
-    group set no disk_size at all and the module exposed no input, so every
-    deployment silently took the 20 GiB default regardless of pod density.
+    Root EBS volume size in GiB for the EKS worker nodes. Null uses the EKS
+    default of 20 GiB.
 
-    20 GiB is not much once the node's own baseline is accounted for. Measured on
-    a 42-node m7i.4xlarge cluster running n8n at load, about 7.7 GiB per node is
-    consumed before any workload growth, of which roughly 2.3 GiB is OS files
-    under /usr and 3.5 to 3.8 GiB is container images and layers under
-    /var/lib/containerd. The kubelet begins evicting pods at around 2.1 GiB
-    available. That leaves roughly 11 GiB of usable headroom on a 20 GiB volume,
-    which is a good deal less than the volume size suggests.
+    About 8 GiB of a node's disk goes to the OS and container images, and
+    the kubelet evicts pods at about 2 GiB free. Size for short spikes in
+    disk use, not for the steady state.
 
-    Size it for TRANSIENT SPIKES, not for steady-state growth. The same cluster
-    was observed sitting flat for an hour and then consuming 13 to 14 GiB per node
-    within about four minutes, across 40 of 42 nodes simultaneously, before
-    releasing it again just as quickly. A volume sized to the steady state has no
-    margin for that and the kubelet evicts, which on this workload took out 279
-    pods in one episode.
-
-    NOTE: changing this on an existing cluster replaces every node in the group.
-    With node_launch_template_enabled = true (the default), the new size bumps
-    the launch template's version and EKS rolls it out as a managed update:
-    it surges replacement nodes, then drains at most one old node at a time
-    (update_config), which needs spare EC2 quota and subnet IPs. With it set
-    to false, the change forces replacement of aws_eks_node_group.n8n, which
-    is create-before-destroy: the new group becomes active before the old
-    group is deleted, so the account needs capacity for both groups for a
-    while, and pods on the old nodes are evicted and rescheduled (see the
-    comment above aws_eks_node_group.n8n in eks.tf). Either way, plan for the rollout, and
-    do not change it during a measurement run.
+    Changing this on an existing cluster replaces every node. With
+    node_launch_template_enabled = true (the default) EKS does a rolling
+    update. With false, Terraform replaces the whole node group. Both need
+    spare EC2 quota and subnet IPs.
   EOT
   type        = number
   default     = null
@@ -662,7 +642,7 @@ variable "node_disk_size" {
 }
 
 variable "node_instance_type" {
-  description = "EC2 instance type for EKS worker nodes. t3.xlarge (4 vCPU, 16GB) is the recommended minimum for multi-main: the 6 n8n pods (main × 2, worker × 2, webhook × 2) request ~3,600m CPU at minimum replicas, leaving t3.medium nodes with insufficient headroom for HPA to scale. Changing this on an existing deployment replaces the node group, create-before-destroy: the new group becomes active before the old group is deleted, so the account needs EC2 quota and subnet IPs for both groups for a while. Pods on the old nodes are evicted and rescheduled, and EKS does not guarantee it waits for PodDisruptionBudgets, so single-replica pods and running executions can be interrupted. See docs/build-time-decisions.md."
+  description = "EC2 instance type for the EKS worker nodes. t3.xlarge (4 vCPU, 16 GB) is the recommended minimum for multi-main. Changing it on an existing deployment replaces the node group: the new group comes up before the old one is deleted, so you need EC2 quota and subnet IPs for both, and single-replica pods and running executions can be interrupted. See docs/build-time-decisions.md."
   type        = string
   default     = "t3.xlarge"
   nullable    = false
@@ -724,50 +704,22 @@ variable "node_max" {
 
 variable "node_launch_template_enabled" {
   description = <<-EOT
-    When true (the default), aws_eks_node_group.n8n attaches an
-    aws_launch_template so the worker EC2 instances, their root EBS volumes,
-    and their primary network interfaces carry local.common_tags, including
-    aws-apn-id for AWS Partner Revenue Measurement. EKS does not copy the node
-    group's own tags to the resources it launches, so an explicit launch
-    template is the only way to get them tagged (#198).
+    When true (the default), the node group uses a launch template, so the
+    EC2 instances, their root volumes and their primary network interfaces
+    carry the module's tags, including aws-apn-id. The template also
+    encrypts the root volume with the region's default EBS key. If that
+    default is a customer managed KMS key, its key policy must let the Auto
+    Scaling service-linked role use it, or new nodes fail to launch.
 
-    Attaching the launch template sets the node group's launch_template.id,
-    which the AWS provider's aws_eks_node_group schema marks ForceNew: the
-    first apply with this set to true on an existing node group replaces the
-    entire node group. The replacement is create-before-destroy: the new
-    group becomes active before the old group is deleted, so the account
-    needs EC2 quota and subnet IPs for both groups for a while. Pods on the
-    old nodes are evicted and rescheduled, and EKS does not guarantee it waits
-    for PodDisruptionBudgets, so single-replica pods and running executions
-    can be interrupted. After that, a change to the launch
-    template's contents only bumps its version, which is NOT ForceNew: EKS
-    rolls that out via UpdateNodegroupVersion, honoring update_config, instead
-    of a Terraform replacement. That rollout surges replacement nodes before
-    it drains at most one old node at a time, so each one needs spare EC2
-    quota and free subnet IPs. Upgrading to the module version that added this
-    input replaces the node group anyway, because the node group's name also
-    changed (node_group_name_prefix), so leaving this true attaches the
-    template in that same replacement. Setting it to false only defers the
-    template, and turning it on later is a second replacement.
+    Attaching the template to an existing node group replaces the whole
+    group. The new group comes up before the old one is deleted, so you need
+    EC2 quota and subnet IPs for both. Later changes to the template roll
+    out as an EKS managed update, one node at a time.
 
-    Setting this back to false once the template is attached does not reliably
-    detach it: the provider can plan that as an in-place update. Plan that
-    change together with
-    -replace='<module address>.aws_eks_node_group.n8n[0]', review the saved
-    plan, and apply it. That is again a
-    create-before-destroy node group replacement. See README.md → "AWS Partner Revenue
-    Measurement tag".
-
-    node_disk_size reaches the launch template's block_device_mappings instead
-    of the node group's own disk_size when this is true, because the EKS API
-    rejects disk_size outright once a launch template is attached; the
-    resulting volume size is unaffected by this toggle either way. The launch
-    template also sets the root volume's encrypted = true, using the region's
-    default EBS key. If that default is a customer managed KMS key, its key
-    policy must allow the Auto Scaling service-linked role to use the key and
-    create grants, or the new nodes fail to launch. With this set to false,
-    root volumes are encrypted only if EBS encryption by default is on in the
-    region.
+    Setting this back to false does not reliably detach the template. Plan
+    that change with -replace='<module address>.aws_eks_node_group.n8n[0]',
+    which replaces the node group again. See
+    docs/partner-attribution-tag.md.
   EOT
   type        = bool
   default     = true
@@ -798,7 +750,7 @@ variable "node_launch_template_enabled" {
 # breaks and how.
 
 variable "install_lbc" {
-  description = "When true (the default), the module installs the AWS Load Balancer Controller via Helm. Set to false only when an identical install already exists in the cluster, e.g. one a platform team manages through GitOps. The IAM role, policy and Pod Identity association this module creates for the aws-load-balancer-controller ServiceAccount in kube-system are all created whenever this is true OR create_eks is true, and all skipped when both are false, so this toggle never strands an IAM role nothing can assume. On create_eks = true (a freshly created cluster), nothing can already be bound to that ServiceAccount, so the association is created regardless of this toggle, which is what lets an externally-installed LBC on the new cluster still get its IAM binding. On create_eks = false (an existing cluster), that assumption doesn't hold: the ServiceAccount may already carry an association, e.g. one from a previous invocation of this exact module against the same cluster, and EKS hard-rejects a second association for a ServiceAccount that already has one. Setting this to false on that path is read as an attestation that an association already exists there. Must stay true whenever create_ingress = true: kubernetes_ingress_v1.n8n waits for LBC to provision an ALB (wait_for_load_balancer = true) and that wait times out the apply if no controller is running to service it. Disabling this while an external LBC is not yet Ready can also race helm_release.keda; see the ordering note in modules/controllers/keda.tf."
+  description = "When true (the default), the module installs the AWS Load Balancer Controller with Helm. Set to false only when the cluster already runs one. Must stay true when create_ingress = true. The controller's IAM role and Pod Identity association are created when this or create_eks is true; with both false, the module assumes the existing cluster already has an association for the aws-load-balancer-controller ServiceAccount. See docs/customer-managed-infrastructure.md."
   type        = bool
   default     = true
 
@@ -811,26 +763,26 @@ variable "install_lbc" {
 }
 
 variable "lbc_pdb_enabled" {
-  description = "When true (the default), the AWS Load Balancer Controller chart renders a PodDisruptionBudget with maxUnavailable = 1, so a node drain (node group replacement, Cluster Autoscaler scale-down, kubectl drain) evicts at most one of its two replicas at a time. Without it both replicas can be stopped in the same second, which drops ALB target registration and can cause a brief 502 during the switch. Set to false if your own policy (e.g. a PodDisruptionBudget managed outside Terraform) already covers the controller, or if you need drains to ignore it. The budget is a voluntary-disruption guard only: EKS can still terminate nodes after a node group deletion timeout without honoring it. Ignored when install_lbc = false."
+  description = "When true (the default), the AWS Load Balancer Controller gets a PodDisruptionBudget with maxUnavailable = 1, so a node drain evicts one of its two replicas at a time. Without it, both can stop together and cause brief 502s. Set to false if you manage your own budget for the controller. Ignored when install_lbc = false."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "install_cluster_autoscaler" {
-  description = "When true (the default), the module installs the Kubernetes Cluster Autoscaler via Helm. Set to false only when an identical install already exists in the cluster, e.g. one a platform team manages through GitOps, or when node_desired = node_max and the node group is meant to stay a fixed size. The IAM role, policy and Pod Identity association for the cluster-autoscaler ServiceAccount all follow the same create_eks-aware rule as install_lbc's (see that variable's description): created when this is true or create_eks is true, skipped only when both are false, since an existing cluster may already carry this ServiceAccount's association from elsewhere and a second one would collide with it. With no autoscaler running at all, node_max is not enforced automatically: nodes stay at whatever desired_size last converged to, and the autoscaling capacity check in scaling.tf still assumes an autoscaler will eventually add nodes up to node_max, so a caller relying on this toggle to go without one entirely should also lower the HPA/KEDA maxima to what the fixed node count can actually schedule."
+  description = "When true (the default), the module installs the Cluster Autoscaler with Helm. Set to false only when the cluster already runs one, or when the node group is meant to stay a fixed size. Without an autoscaler nothing adds nodes up to node_max, so lower the HPA and KEDA maximums to what the fixed node count can schedule. Its IAM role and Pod Identity association are created when this or create_eks is true."
   type        = bool
   default     = true
 }
 
 variable "install_metrics_server" {
-  description = "When true (the default), the module installs metrics-server via Helm. EKS does not ship it by default, and without it every CPU-based HPA target reads \"cpu: <unknown>\" and never scales. Set to false only when an identical install already exists in the cluster, e.g. one a platform team manages through GitOps, or the caller's own metrics pipeline already serves the metrics.k8s.io API. kubernetes_horizontal_pod_autoscaler_v2.n8n_webhook (scaling.tf) is a CPU-resource HPA and depends on metrics-server existing somewhere; disabling this with no equivalent running leaves that HPA permanently unable to read CPU and stuck at its minimum replica count. That failure is silent: it does not fail the apply, only the autoscaling."
+  description = "When true (the default), the module installs metrics-server with Helm. Set to false only when the cluster already serves the metrics.k8s.io API. Without it, CPU-based HPAs read \"cpu: <unknown>\" and stay at their minimum replicas; the apply does not fail."
   type        = bool
   default     = true
 }
 
 variable "install_keda" {
-  description = "When true (the default), the module installs the KEDA operator via Helm into the keda namespace. Set to false only when an identical install already exists in the cluster, e.g. one a platform team manages through GitOps. The n8n Helm release always sets keda.enabled = true in its values (n8n.tf), which makes the chart emit a ScaledObject for the worker deployment regardless of this variable; if no KEDA operator and CRDs are registered anywhere in the cluster when that manifest applies, helm_release.n8n fails outright with an unrecognized-kind error, not a silent misbehavior like install_metrics_server's failure mode. Disabling this while an external KEDA is not yet Ready can also race helm_release.lbc; see the ordering note in modules/controllers/keda.tf. Flipping this from true to false on an already-applied stack (rather than a full terraform destroy) can hang the apply indefinitely: nothing in this toggle touches helm_release.n8n, so its live ScaledObject is never removed, and Helm's own uninstall of the KEDA chart deletes the operator before the scaledobjects.keda.sh CRD, whose deletion then blocks forever on that still-live instance's finalizer with no operator left running to clear it. Delete the n8n-rendered ScaledObject(s) by hand before disabling this on a live cluster, or expect to break the deadlock manually (patch the ScaledObject's finalizers to empty)."
+  description = "When true (the default), the module installs the KEDA operator with Helm into the keda namespace. Set to false only when the cluster already runs KEDA: the n8n chart always renders a ScaledObject, so the n8n release fails without the KEDA CRDs. Turning this off on a running deployment can hang the apply; delete the n8n ScaledObjects by hand first."
   type        = bool
   default     = true
 }
@@ -923,7 +875,7 @@ variable "keda_chart_repository" {
 #
 # Bumping a default here is a module change worth its own release note,
 # because it upgrades a cluster-scoped controller for every consumer who has
-# not pinned. See AGENTS.md → "When adding a new input".
+# not pinned. See AGENTS.md → "Adding an input".
 
 variable "n8n_chart_version" {
   description = "n8n Helm chart version to deploy. Must be an exact version, not a constraint: the Helm provider resolves this literally. The module requires chart 2.x: it passes n8n's environment through the chart 2.0 env.shared / env.worker maps, which a 1.x chart silently ignores."
@@ -991,7 +943,7 @@ variable "metrics_server_chart_version" {
 }
 
 variable "keda_chart_version" {
-  description = "KEDA Helm chart version. Defaults to 2.21.0, which KEDA's compatibility matrix tests on Kubernetes 1.34 through 1.36. The chart does not block other versions, so on a cluster outside that window pin a release the matrix covers (\"2.20.2\" on 1.33, \"2.19.0\" on 1.32, \"2.18.3\" on 1.31) as a temporary hold, reviewing it for security: those releases do not carry the CVE-2026-77524 fix in 2.21.0. KEDA ships its CRDs in this chart, and the n8n chart always emits a ScaledObject (n8n.tf sets keda.enabled = true unconditionally), so a downgrade far enough to drop the ScaledObject API version the n8n chart renders fails helm_release.n8n outright rather than degrading. Ignored when install_keda = false."
+  description = "KEDA Helm chart version. The default, 2.21.0, is tested by KEDA on Kubernetes 1.34 to 1.36. On an older cluster, pin a release that KEDA's compatibility matrix covers (\"2.20.2\" on 1.33, \"2.19.0\" on 1.32, \"2.18.3\" on 1.31) as a temporary hold: those releases lack the CVE-2026-77524 fix in 2.21.0. Ignored when install_keda = false."
   type        = string
   default     = "2.21.0"
   nullable    = false
@@ -1003,7 +955,7 @@ variable "keda_chart_version" {
 }
 
 variable "n8n_image_tag" {
-  description = "n8n application image tag to deploy (e.g. \"3.4.1\"). When it is null (the default), the selected Helm chart's own default applies: chart 2.0.0 uses its appVersion, 3.4.1 (n8n 3.x), while 1.11.0 used the floating `stable` tag. Chart 2.x needs n8n 3.x, so a tag that reads as a version below 3.0 fails the plan (a precondition on helm_release.n8n): an n8n 2.x main stops at startup on chart 2.x. A chart upgrade can therefore downgrade an unpinned application. Inspect and pin the currently running n8n version before upgrading the chart; see docs/upgrading-n8n.md. Keep a concrete tag for reproducible, incremental upgrades. See <https://docs.n8n.io/2-0-breaking-changes/> for the n8n 2.x migration guide."
+  description = "n8n application image tag (for example \"3.4.1\"). Null (the default) uses the chart's own default; chart 2.0.0 ships n8n 3.4.1. Chart 2.x needs n8n 3.x, so a tag below 3.0 fails the plan. A chart upgrade can change the version of an unpinned application, so pin the running version before you upgrade the chart. See docs/upgrading-n8n.md."
   type        = string
   default     = null
 
@@ -1014,7 +966,7 @@ variable "n8n_image_tag" {
 }
 
 variable "n8n_image_repository" {
-  description = "Container image repository for the n8n application, without a tag (e.g. \"123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n\"). When it is null (the default), the Helm chart's own repository applies (currently `docker.n8n.io/n8nio/n8n`). Point this at a custom image built from the n8n base image to bake community packages into the image itself, which removes the boot-time npm install that n8n_reinstall_missing_packages performs on every pod start. Set the tag through n8n_image_tag, not here. Two things come with a custom image: the image has to be pullable, which a public registry or an ECR repository in this account already is, while any other private registry needs its credentials listed in n8n_image_pull_secrets (cross-account ECR is the exception, and is better served by naming the node_group_role_arn output in the source repository's policy); and when the tag is not a published n8n version, also set n8n_task_runner_image_tag, because the chart derives the task runner sidecar's tag from this image's tag."
+  description = "Container image repository for the n8n application, without a tag (for example \"123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n\"). Null (the default) uses the chart's repository. Set the tag through n8n_image_tag. A private registry outside this account's ECR needs n8n_image_pull_secrets. If the tag is not a published n8n version, also set n8n_task_runner_image_tag. See docs/custom-images.md."
   type        = string
   default     = null
 
@@ -1058,7 +1010,7 @@ variable "n8n_image_repository" {
 }
 
 variable "n8n_image_pull_secrets" {
-  description = "Names of existing Kubernetes secrets of type kubernetes.io/dockerconfigjson, in var.namespace, that the n8n pods authenticate to their image registry with. Leave empty (the default) for a public registry or an ECR repository in this account, which the node group's IAM role already pulls without credentials. Setting this changes who owns the ServiceAccount: the module does not use the chart's top-level imagePullSecrets value; it creates the account itself, attaches these secrets to it, and passes serviceAccount.create = false, an arrangement the chart documents and supports. The module's account takes a different name from the chart's, so that turning this on for a deployment that already exists does not collide with the account Helm still owns; the S3 Pod Identity association follows whichever name is in play, so it keeps working either way. Creating and rotating the secrets stays the caller's job, because a dockerconfigjson generated here would sit in plaintext in Terraform state; kubectl create secret docker-registry, or an operator like External Secrets, are the usual routes. This is also the wrong tool for cross-account ECR, whose authorization tokens expire after 12 hours: add the node group role to the source registry's repository policy instead and leave this empty. The node_group_role_arn output is the principal to name in that policy."
+  description = "Names of existing kubernetes.io/dockerconfigjson Secrets in var.namespace that the n8n pods use to pull images. Leave empty (the default) for a public registry or an ECR repository in this account. You create and rotate the Secrets. When set, the module creates the n8n ServiceAccount itself and attaches the Secrets to it. For cross-account ECR, add the node_group_role_arn output to the repository policy instead. See docs/custom-images.md."
   type        = list(string)
   default     = []
 
@@ -1108,7 +1060,7 @@ variable "n8n_helm_timeout" {
 }
 
 variable "n8n_helm_atomic" {
-  description = "Whether a failed n8n Helm install or upgrade rolls itself back. Sets atomic on the n8n helm_release; cleanup_on_fail is always false. Defaults to false, consistent with the n8n chart's upgrade guide, which rolls back by hand after a database restore: a failed upgrade fails the apply and leaves the release as it is, for you to inspect and then fix forward or roll back by hand (see docs/upgrading-n8n.md#rolling-back). An automatic rollback restores the previous Kubernetes objects but never the database, so once a newer n8n has migrated it, rolling back can start the older n8n against a schema it cannot run on (n8n 3.0's first start is one such one-way migration). Set to true to have Helm roll back any upgrade, or uninstall any first install, that does not become ready within n8n_helm_timeout. With false, a failed first install is not saved to Terraform state on hashicorp/helm 3.3.0, so the next apply fails with \"cannot re-use a name that is still in use\"; see docs/troubleshooting.md. true is safe for a first install onto a new database (create_database = true), where there is no older n8n or data to protect. With create_database = false and an existing db_host, Helm still removes only Kubernetes objects: it does not undo anything n8n already migrated or wrote, so keep a database backup. Only the n8n release is affected: the cluster controller releases (LBC, Cluster Autoscaler, metrics-server, KEDA) stay atomic."
+  description = "Whether Helm rolls back a failed n8n install or upgrade. Defaults to false: a failed upgrade fails the apply and leaves the release for you to fix forward or roll back by hand. An automatic rollback restores Kubernetes objects but not the database, so it can start an older n8n against a schema a newer one has migrated. true is safe for a first install onto a new database. Affects only the n8n release. See docs/upgrading-n8n.md and docs/troubleshooting.md."
   type        = bool
   default     = false
   nullable    = false
@@ -1314,30 +1266,15 @@ variable "n8n_webhook_memory_limit" {
 
 variable "n8n_node_max_old_space_size_mb" {
   description = <<-EOT
-    V8 old-space heap ceiling in MB, emitted as
-    NODE_OPTIONS=--max-old-space-size=<value> on every n8n container (main,
-    worker, and webhook processor; the chart has no per-tier env path).
-    Defaults to null: no NODE_OPTIONS is set and V8 sizes the heap itself,
-    at roughly half the container memory limit up to a fixed cap of about
-    2 GiB. Measured on the pinned image (Node 26): a 1Gi limit gives a
-    ~536 MiB heap, 2Gi gives ~1072 MiB, 4Gi gives ~2144 MiB, and the cap
-    holds from there. So container memory above about 4Gi buys memory the
-    Node process can never allocate: measured during load validation,
-    webhook pods died at the ~2,033 MB old-space ceiling with half of their
-    4 GiB container limit unused.
+    V8 heap limit in MB, set as NODE_OPTIONS=--max-old-space-size=<value> on
+    every n8n container. Null (the default) lets V8 size the heap: about
+    half the container memory limit, capped near 2 GiB. So a memory limit
+    above about 4Gi is not used unless you set this.
 
-    Size it against the SMALLEST of n8n_main_memory_limit,
-    n8n_worker_memory_limit and n8n_webhook_memory_limit, leaving roughly
-    25% of that limit for non-heap memory (buffers, stacks, binary data in
-    flight). Example: limits of 4Gi across the board support a value around
-    3072.
-
-    On n8n builds affected by the webhook-tier heap leak, raising the
-    ceiling DELAYS the fleet death, it does not prevent it, and GC pauses
-    lengthen as heap approaches any ceiling (gc_frac was measured jumping
-    0.06 to 0.40 in the sample where pods began dying). Pair it with a
-    scheduled rolling restart of the webhook tier rather than treating it as
-    a substitute for one.
+    Size it against the smallest of n8n_main_memory_limit,
+    n8n_worker_memory_limit and n8n_webhook_memory_limit, and leave about
+    25% of that limit for non-heap memory. For example, use about 3072 with
+    4Gi limits.
   EOT
   type        = number
   default     = null
@@ -1362,7 +1299,7 @@ variable "n8n_node_max_old_space_size_mb" {
 # ── Execution settings ────────────────────────────────────────────────────────
 
 variable "n8n_worker_concurrency" {
-  description = "Number of jobs each worker pod can process simultaneously, passed to n8n as the --concurrency flag via queueMode.workerConcurrency. Null (the default) omits the flag entirely, matching the chart's own default for queueMode.workerConcurrency (empty), so n8n falls back to its own default of 10. n8n takes a worker's concurrency from n8n_execution_concurrency_limit (executions.concurrency.productionLimit) instead of this flag, and ignores this flag entirely, whenever that limit is set to anything other than -1; chart 2.0 fails the Helm render outright if both are set at once in queue mode, which this module always runs in. See n8n_execution_concurrency_limit's validation, which enforces that the two cannot both be set."
+  description = "Number of jobs each worker pod runs at once (the worker's --concurrency flag). Null (the default) uses n8n's default of 10. Must be null when n8n_execution_concurrency_limit is set to anything other than -1, because n8n then takes worker concurrency from that limit."
   type        = number
   default     = null
 
@@ -1373,7 +1310,7 @@ variable "n8n_worker_concurrency" {
 }
 
 variable "n8n_queue_worker_lock_duration" {
-  description = "Milliseconds a worker holds a Bull job lock before it must renew it. Maps to the chart's redis.worker.lockDuration value (QUEUE_WORKER_LOCK_DURATION on the pods); must go through this chart value rather than env.shared/env.worker: once set, the chart renders its own entry for this key, and chart 2.0 fails the Helm render outright if env.shared or env.worker also sets it (n8n.validateEnv), instead of the silent last-entry-wins a plain Kubernetes env list once risked. n8n_extra_env rejects every QUEUE_ name at plan time for that reason, which surfaces the same failure earlier. Leave null for n8n's own default (60000ms). Lowering it to 10000ms or less additionally requires setting n8n_queue_worker_lock_renew_time explicitly below it: the chart's renewal default is 10000ms, so an unset renewal interval would otherwise outlast the lock. That pairing is validated on n8n_queue_worker_lock_renew_time, because Terraform forbids two variables' validations from referencing each other, so a violation is reported against that variable."
+  description = "Milliseconds a worker holds a Bull job lock before it must renew it (QUEUE_WORKER_LOCK_DURATION). Null uses n8n's default of 60000. If you set it to 10000 or less, also set n8n_queue_worker_lock_renew_time below it. Cannot be set through n8n_extra_env."
   type        = number
   default     = null
 
@@ -1389,7 +1326,7 @@ variable "n8n_queue_worker_lock_duration" {
 }
 
 variable "n8n_queue_worker_lock_renew_time" {
-  description = "Milliseconds between a worker's renewals of its Bull job lock. Maps to the chart's redis.worker.lockRenewTime value (QUEUE_WORKER_LOCK_RENEW_TIME on the pods); like n8n_queue_worker_lock_duration it must go through the chart value rather than env.shared/env.worker, for the same reason: chart 2.0 fails the Helm render outright if either map also sets it. Leave null for n8n's own default (10000ms). This must stay comfortably below n8n_queue_worker_lock_duration: the worker renews on a timer, so a renew interval at or above the lock duration guarantees the lock expires before the next renewal ever fires, and every job then looks stalled to Bull's stalled-job check no matter how healthy the worker is. Lowering it increases Redis command volume proportionally to in-flight jobs, which is a real cost on a single-threaded Redis near saturation, so it is a diagnostic knob as much as a tuning one: if stalls get WORSE when you shorten it, the constraint is Redis throughput rather than missed timers on a busy worker event loop."
+  description = "Milliseconds between a worker's renewals of its Bull job lock (QUEUE_WORKER_LOCK_RENEW_TIME). Null uses n8n's default of 10000. Keep it well below n8n_queue_worker_lock_duration, or locks expire before they are renewed and every job looks stalled. A lower value means more Redis commands per running job. Cannot be set through n8n_extra_env."
   type        = number
   default     = null
 
@@ -1417,36 +1354,12 @@ variable "n8n_queue_worker_lock_renew_time" {
 
 variable "n8n_queue_worker_stalled_interval" {
   description = <<-EOT
-    Milliseconds between Bull's checks for stalled jobs. Maps to the chart's
-    redis.worker.stalledInterval value (QUEUE_WORKER_STALLED_INTERVAL on the
-    pods), not to env.shared or env.worker, for the same chart-render-failure
-    reason as the two lock variables. Leave null for n8n's own default (30000ms).
+    Milliseconds between Bull's checks for stalled jobs
+    (QUEUE_WORKER_STALLED_INTERVAL). Null uses n8n's default of 30000. The
+    minimum is 1000: the chart does not accept 0, so stall checking cannot
+    be turned off.
 
-    n8n itself documents 0 as "disable stall checking", but THAT IS NOT REACHABLE
-    THROUGH THIS CHART and this variable cannot offer it. The chart's
-    values.schema.json declares redis.worker.stalledInterval as
-    `{"type": "integer", "minimum": 1000}`, so 0 is rejected during schema
-    validation ("minimum: got 0, want 1,000") and a quoted "0" is rejected as the
-    wrong type ("got string, want integer"). The minimum of 1000 is enforced by
-    the validation below so the failure lands at plan time with this
-    explanation, rather than as a Helm schema error at apply time that names a
-    values path and not a reason.
-
-    Disabling stall checking on this chart therefore requires a chart change, and
-    it is worth raising upstream, because of what stall detection actually does in
-    n8n v2, which is less than the name suggests. n8n hardcodes Bull's
-    `maxStalledCount` to 0 (packages/cli/src/scaling/scaling.service.ts), so a job
-    detected as stalled is failed PERMANENTLY rather than retried, and n8n's own
-    queue recovery only marks such executions `crashed` without re-running them.
-    Stall detection therefore never recovers work: it converts a stalled job into
-    a failure sooner. Disabling it means a slow-but-alive worker finishes its job
-    instead of having it killed, at the cost of a genuinely dead worker's job
-    sitting in the active list until queue recovery notices.
-
-    Note the related QUEUE_WORKER_MAX_STALLED_COUNT is deliberately NOT exposed
-    here. The chart still sets it (redis.worker.maxStalledCount, default 1) but
-    n8n v2 removed the environment variable and ships a breaking-change rule
-    stating it is ignored, so exposing it would offer control that does not exist.
+    n8n fails a stalled job permanently and does not retry it.
   EOT
   type        = number
   default     = null
@@ -1464,32 +1377,10 @@ variable "n8n_queue_worker_stalled_interval" {
 
 variable "n8n_executions_data_save_on_success" {
   description = <<-EOT
-    Whether n8n persists execution data for SUCCESSFUL executions: "all" or "none".
-    Verified against n8n source (packages/@n8n/config/src/configs/executions.config.ts:149,
-    `saveDataOnSuccess: 'all' | 'none' = 'all'`): there is no "first" on 2.35.7, and
-    the n8n default when the variable is unset is "all".
+    Whether n8n saves execution data for successful executions: "all" or
+    "none" (EXECUTIONS_DATA_SAVE_ON_SUCCESS).
 
-    THE REASON THIS EXISTS AS A VARIABLE. The chart renders
-    `EXECUTIONS_DATA_SAVE_ON_SUCCESS` from this values path unconditionally. If a
-    caller ALSO sets the same key through `n8n_extra_env`, the main and worker
-    Deployments end up with the key listed twice in one container's env list.
-    That is not merely untidy, it silently breaks updates: the merge key for a
-    container `env` list is `name`, so a duplicated name makes Kubernetes'
-    strategic-merge-patch ambiguous, and a later change can land on one
-    occurrence while leaving the other stale. Kubernetes then honours the LAST
-    entry at container start, so the stale value wins and the pod runs a
-    configuration nobody selected.
-
-    Observed on a live cluster 2026-08-24: after flipping the value to "all", the
-    webhook-processor (which rendered the key once) correctly reported "all",
-    while main and worker (which rendered it twice) both still reported "none"
-    five minutes and three rollout checks later. The Helm release's own manifest
-    said "all" in both positions; only the live Deployment objects disagreed.
-
-    Set the value HERE. `n8n_extra_env` now rejects every EXECUTIONS_DATA_SAVE_*
-    key the chart renders from config.data outright at plan time (see
-    local.n8n_managed_env_names), so the failure mode above can no longer be
-    reproduced through this module.
+    Set it here. n8n_extra_env rejects this name.
   EOT
   type        = string
   default     = "all"
@@ -1522,20 +1413,12 @@ variable "n8n_executions_data_save_on_error" {
 
 variable "n8n_executions_data_save_on_progress" {
   description = <<-EOT
-    Whether n8n saves execution data as each node executes, not just at the end
-    of the run. Maps to the chart's `executions.data.saveOnProgress`
-    (`EXECUTIONS_DATA_SAVE_ON_PROGRESS` on the pods). Verified against n8n
-    source (packages/@n8n/config/src/configs/executions.config.ts:153,
-    `saveExecutionProgress: boolean = false`): n8n's own default is false, and
-    this variable defaults to the same, matching the literal it replaces, so no
-    existing deployment's rendered values change. Enabling it adds a database
-    write per node execution, which is a real cost at high throughput; it earns
-    that cost when you need mid-run progress to survive a crash.
+    Whether n8n saves execution data after each node runs, not only at the
+    end of the execution (EXECUTIONS_DATA_SAVE_ON_PROGRESS). Enabling it
+    adds a database write per node execution. Use it when progress must
+    survive a crash mid-run.
 
-    Same duplicate-key hazard as `n8n_executions_data_save_on_success`: the
-    chart renders this key unconditionally, so set it here, never through
-    `n8n_extra_env`, which rejects this exact name outright at plan time (see
-    local.n8n_managed_env_names).
+    Set it here. n8n_extra_env rejects this name.
   EOT
   type        = bool
   default     = false
@@ -1544,19 +1427,10 @@ variable "n8n_executions_data_save_on_progress" {
 
 variable "n8n_executions_data_save_manual_executions" {
   description = <<-EOT
-    Whether n8n persists execution data for MANUAL executions (runs started
-    from the editor). Maps to the chart's
-    `executions.data.saveManualExecutions`
-    (`EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS` on the pods). Verified against
-    n8n source (packages/@n8n/config/src/configs/executions.config.ts:157,
-    `saveDataManualExecutions: boolean = true`): n8n's own default is true, and
-    this variable defaults to the same, matching the literal it replaces, so no
-    existing deployment's rendered values change.
+    Whether n8n saves execution data for manual executions, the runs started
+    from the editor (EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS).
 
-    Same duplicate-key hazard as `n8n_executions_data_save_on_success`: the
-    chart renders this key unconditionally, so set it here, never through
-    `n8n_extra_env`, which rejects this exact name outright at plan time (see
-    local.n8n_managed_env_names).
+    Set it here. n8n_extra_env rejects this name.
   EOT
   type        = bool
   default     = true
@@ -1576,7 +1450,7 @@ variable "n8n_execution_timeout_max" {
 }
 
 variable "n8n_execution_concurrency_limit" {
-  description = "Maximum concurrent production executions, set on workers as N8N_CONCURRENCY_PRODUCTION_LIMIT in the chart's env.worker map (chart 2.0.0 removed executions.concurrency.productionLimit). Emitted only when it is not -1. Defaults to -1, n8n's own default, which disables the limit and leaves worker concurrency to n8n_worker_concurrency (or n8n's own default of 10 if that is also unset). Set this to a positive number to cap concurrent production executions; n8n then takes every worker's concurrency from this value instead of n8n_worker_concurrency's flag, and n8n_worker_concurrency must be left null while this is set to anything other than -1, since chart 2.0 fails the Helm render outright when both are set in queue mode (which this module always runs in). See the validation below, which enforces that."
+  description = "Maximum concurrent production executions per worker (N8N_CONCURRENCY_PRODUCTION_LIMIT). The default, -1, disables the limit and leaves concurrency to n8n_worker_concurrency. When you set a positive number, n8n takes worker concurrency from this value and n8n_worker_concurrency must be null."
   type        = number
   default     = -1
   # null means nothing the module can act on: it would read as "set" in the
@@ -1614,7 +1488,7 @@ variable "n8n_pruning_max_count" {
 }
 
 variable "n8n_execution_data_storage_mode" {
-  description = "Where n8n stores the data of each new execution. Maps to N8N_EXECUTION_DATA_STORAGE_MODE. \"database\" (the default) keeps execution data in PostgreSQL, matching n8n's own default, and emits no env var. \"s3\" offloads it to the module's S3 bucket, reusing the same bucket and N8N_EXTERNAL_STORAGE_S3_* connection that binary data mode already uses, so no extra bucket, IAM policy, or credentials are needed. Execution-data writes are usually the dominant write load on the n8n database at volume, so s3 is the lever for relieving measured RDS pressure. Measure before reaching for it, though: in a matched A/B on a representative real workflow (same cluster, same load, only this variable changed), database mode OUTPERFORMED s3 mode by 37.8% to 45.2% in sustained throughput, because the per-execution S3 write path costs more than the database write it replaces long before the database itself is a bottleneck (the database sat far from saturation in every measured window). The database default stands on that measurement; switch to s3 when your own database is the measured constraint, not as a default optimization. Requires n8n >= 2.27 (pin n8n_image_tag accordingly) and an Enterprise license carrying the feat:executionDataS3 entitlement, which is a different entitlement from the feat:binaryDataS3 one the always-on binary data offload uses: n8n refuses to start in s3 mode without it. There is no backfill: existing executions stay readable where they were written, and only new executions go to S3, under workflows/{workflowId}/executions/{executionId}/execution_data/bundle.json. n8n prunes those objects itself as part of the executions hard-delete path (see n8n_pruning_max_age / n8n_pruning_max_count), so do NOT add an S3 lifecycle rule that can reach execution_data/ objects (see the S3 lifecycle section in the README). Note the durability trade-off: RDS gets automated backups and point-in-time recovery (db_backup_retention_period, default 7 days) while the bucket has no versioning and no backups, and s3_force_destroy defaults to true, so in s3 mode a terraform destroy takes execution history with it unless you flip that default. See the durability section in the README. \"filesystem\" is deliberately not accepted: pod filesystems are ephemeral and unshared in this module's queue-mode topology, so execution data written there would be lost on reschedule and invisible to the other pods. See <https://docs.n8n.io/deploy/host-n8n/configure-n8n/scaling/use-external-storage>."
+  description = "Where n8n stores the data of new executions: \"database\" (the default, PostgreSQL) or \"s3\" (the module's S3 bucket). s3 needs an Enterprise license with feat:executionDataS3. It moves write load off the database but is slower per execution, so use it only when the database is your measured bottleneck. Existing executions are not moved. The bucket has no versioning or backups, and n8n prunes the objects itself, so do not add an S3 lifecycle rule that reaches execution_data/ objects. See docs/execution-data-s3.md."
   type        = string
   default     = "database"
   nullable    = false
@@ -1651,28 +1525,15 @@ variable "n8n_prestop_sleep" {
 
 variable "n8n_graceful_shutdown_timeout" {
   description = <<-EOT
-    Seconds n8n gives in-flight executions to finish after it receives
-    SIGTERM, before it exits on its own. Maps to the chart's
-    redis.worker.timeout value (N8N_GRACEFUL_SHUTDOWN_TIMEOUT on every n8n
-    container). Leave null to keep the chart's own default of 30 seconds; the
-    module then sends no override.
+    Seconds n8n gives running executions to finish after SIGTERM
+    (N8N_GRACEFUL_SHUTDOWN_TIMEOUT). Null keeps the chart's default of 30.
 
-    Set it here, not through n8n_extra_env, n8n_worker_extra_env or a worker
-    pool's extra_env, which all reject this name at plan time. The chart
-    always renders its own entry for this key, and chart 2.0 fails the Helm
-    render outright if env.shared or env.worker also sets it, rather than
-    silently replacing it.
+    This value plus n8n_prestop_sleep must stay below
+    n8n_termination_grace_period, or Kubernetes kills the pod before n8n
+    finishes shutting down.
 
-    n8n_termination_grace_period is a hard ceiling. Kubernetes starts that
-    countdown when termination begins: the preStop hook
-    (n8n_prestop_sleep) runs inside it, and SIGTERM follows the hook. So this
-    value plus n8n_prestop_sleep must stay strictly below
-    n8n_termination_grace_period, or SIGKILL cuts n8n's shutdown short. An
-    explicit value that breaks this rule fails validation. When this input is
-    null, the same rule applied to the chart's default only raises a warning
-    (the graceful_shutdown_fits_grace_period check), so existing
-    configurations keep planning. That warning is skipped for a custom
-    n8n_chart_repository, whose default the module cannot verify.
+    Set it here. n8n_extra_env, n8n_worker_extra_env and worker pool
+    extra_env reject this name.
   EOT
   type        = number
   default     = null
@@ -1699,14 +1560,14 @@ variable "n8n_graceful_shutdown_timeout" {
 }
 
 variable "n8n_webhook_pdb_enabled" {
-  description = "When true (the default), the module creates a PodDisruptionBudget with maxUnavailable = 1 for the webhook processor Deployment, so a node drain (node group replacement, Cluster Autoscaler scale-down, kubectl drain) evicts at most one webhook processor at a time. The n8n chart (1.16.0, the default) renders a budget for the main pods only, and only in multi-main (n8n_main_hpa_min_replicas of 2 or more), so without this every webhook processor can be stopped in the same second. maxUnavailable rather than minAvailable, so a one-replica Deployment never blocks a drain: with n8n_webhook_hpa_min_replicas = 1 the budget permits evicting the only replica and protects nothing. Set to false to manage your own budget. Voluntary-disruption guard only: EKS can still terminate the nodes of a deleted node group after its timeout without honoring it."
+  description = "When true (the default), the module creates a PodDisruptionBudget with maxUnavailable = 1 for the webhook processors, so a node drain evicts one at a time. It protects nothing with a single replica (n8n_webhook_hpa_min_replicas = 1). Set to false to manage your own budget."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "n8n_worker_pdb_enabled" {
-  description = "When true (the default), the module creates a PodDisruptionBudget with maxUnavailable = 1 for the default worker Deployment, so a node drain evicts at most one worker at a time. The n8n chart (1.16.0, the default) renders a budget for the main pods only, and only in multi-main (n8n_main_hpa_min_replicas of 2 or more). maxUnavailable rather than minAvailable, because minAvailable = 1 on a one-replica Deployment blocks every voluntary eviction and stalls drains: at the default n8n_worker_keda_min_replicas = 1 the budget therefore protects nothing until KEDA scales to two or more workers, and raising the floor to 2 is what makes it effective, at the cost of one more pod. Evicted workers still receive SIGTERM and get n8n_termination_grace_period to finish in-flight executions. Does not cover n8n_worker_pools Deployments. Set to false to manage your own budget. Voluntary-disruption guard only: EKS can still terminate the nodes of a deleted node group after its timeout without honoring it."
+  description = "When true (the default), the module creates a PodDisruptionBudget with maxUnavailable = 1 for the default workers, so a node drain evicts one at a time. It protects nothing while only one worker runs; set n8n_worker_keda_min_replicas to 2 or more to make it effective. Does not cover n8n_worker_pools. Set to false to manage your own budget."
   type        = bool
   default     = true
   nullable    = false
@@ -1722,7 +1583,7 @@ variable "n8n_task_runners_enabled" {
 }
 
 variable "n8n_task_runner_image_tag" {
-  description = "Image tag for the task runner sidecar (`n8nio/runners`). When it is null (the default), the chart falls back to the n8n application image's tag, which is the right behavior as long as that tag is a published n8n version. Set this to the underlying n8n version when running a custom application image whose tag is not one (e.g. n8n_image_tag = \"3.4.1-mypackages\" together with n8n_task_runner_image_tag = \"3.4.1\"); otherwise the sidecar tries to pull `n8nio/runners:3.4.1-mypackages` and every pod carrying a runner stays in ImagePullBackOff (workers only in upstream chart 2.0.0 queue mode). Reproduced on a live cluster, where kubelet reported `docker.io/n8nio/runners:<tag>: not found`; because the release waits for readiness, the apply blocks and then fails rather than completing with broken pods, and webhook processors are unaffected since they run no runner sidecar. The tag should match the n8n version in the application image, since the runner protocol is versioned with n8n. Ignored when n8n_task_runners_enabled = false."
+  description = "Image tag for the task runner sidecar (n8nio/runners). Null (the default) uses the n8n application image's tag. Set it to the underlying n8n version when your application image has a custom tag (for example n8n_image_tag = \"3.4.1-mypackages\" with n8n_task_runner_image_tag = \"3.4.1\"), or the sidecar image fails to pull and the apply fails. Ignored when n8n_task_runners_enabled = false. See docs/custom-images.md."
   type        = string
   default     = null
 
@@ -1733,7 +1594,7 @@ variable "n8n_task_runner_image_tag" {
 }
 
 variable "n8n_task_runner_image_repository" {
-  description = "Container image repository for the task runner sidecar (`n8nio/runners`), without a tag or digest (e.g. \"123456789012.dkr.ecr.eu-west-1.amazonaws.com/n8n-runners\"). When it is null (the default), the chart's own repository applies (currently `n8nio/runners`). Set alongside n8n_image_repository when mirroring both images into the same private registry; the two are independent, so the application and runner images can live in different repositories on the same mirror. Use n8n_task_runner_image_tag for the runner tag. Private-registry pull access is granted the same way as n8n_image_repository, through n8n_image_pull_secrets on the module-managed ServiceAccount."
+  description = "Container image repository for the task runner sidecar, without a tag or digest. Null (the default) uses the chart's repository, n8nio/runners. Set it with n8n_image_repository when you mirror both images to a private registry. Set the tag with n8n_task_runner_image_tag. Pull credentials come from n8n_image_pull_secrets."
   type        = string
   default     = null
 
@@ -1845,51 +1706,30 @@ variable "n8n_task_runner_python_enabled" {
 
 variable "n8n_task_runner_custom_config" {
   description = <<-EOT
-    Mount a custom task-runner launcher config (`n8n-task-runners.json`) over the
-    one baked into the runner image, from a ConfigMap you create separately. Wires
-    the chart's `taskRunners.customConfig`; leave null to use the image default.
+    Mounts a custom task runner launcher config (`n8n-task-runners.json`)
+    from a ConfigMap you create, in place of the one in the runner image.
+    Null uses the image default. `config_map_key` defaults to
+    `n8n-task-runners.json`.
 
-    The launcher config is the ONLY way to set the runner allow-lists, most
-    notably `N8N_RUNNERS_STDLIB_ALLOW` for the native Python runner. The runner
-    image ships that as an empty string, which refuses every stdlib import
-    including `time` and `math`, so Python Code nodes that import anything fail
-    with "Import of standard library module 'x' is disallowed".
+    The launcher config is the only way to set the runner allow-lists, such
+    as `N8N_RUNNERS_STDLIB_ALLOW` for the Python runner. The image allows no
+    standard library imports by default.
 
-    There is no env-var route to the same result, for two independent reasons:
-    the allow-list names are absent from each runner's `allowed-env` list, so the
-    launcher never forwards a pod-level env var to the runner process, and the
-    file's own `env-overrides` block is applied regardless and would win anyway.
-
-    The ConfigMap replaces the whole file, not one key, so derive it from the
-    running image rather than writing it from scratch, and re-derive it when the
-    runner image changes:
+    The ConfigMap replaces the whole file. Copy the file from the running
+    image, edit it, and repeat when the runner image changes:
 
       kubectl exec deploy/n8n-worker -c task-runner -n <namespace> -- \
         cat /etc/n8n-task-runners.json > n8n-task-runners.json
-      # edit the python runner's env-overrides, then:
       kubectl create configmap n8n-task-runners-custom -n <namespace> \
         --from-file=n8n-task-runners.json
 
-    `config_map_key` defaults to the chart's own default, `n8n-task-runners.json`.
-
-    Editing the ConfigMap afterwards does not restart anything, and the running
-    pods keep the old file until you roll them yourself. The chart mounts this
-    key with `subPath`, and a subPath mount never receives later updates to its
-    ConfigMap, so the file on disk does not change even after kubelet's usual
-    refresh. The module cannot roll the pods for you here: it is given the
-    ConfigMap's name, never its contents, so it has nothing to hash into a pod
-    annotation, exactly as with `redis_auth_token_secret_ref`. Restart the
-    worker deployment after every launcher-config change:
-
-      kubectl rollout restart deploy/n8n-worker -n <namespace>
-
-    Upstream chart 2.0.0 mounts this config only on workers in queue mode.
     With n8n 3.0, a config copied from n8n 2.x must also add
     `--no-experimental-webstorage` to the JavaScript runner's arguments.
-    For older or custom charts that also place runners on mains, restart
-    deploy/n8n-main too. Each n8n_worker_pools pool on a suitable preview or
-    verified custom chart also mounts it; roll those by label:
 
+    Pods do not pick up a changed ConfigMap. Restart the workers after every
+    change:
+
+      kubectl rollout restart deploy/n8n-worker -n <namespace>
       kubectl rollout restart deployment \
         -l app.kubernetes.io/component=worker-group -n <namespace>
   EOT
@@ -1945,7 +1785,7 @@ variable "n8n_task_runner_custom_config" {
 # ── RDS PostgreSQL ─────────────────────────────────────────────────────────────
 
 variable "db_instance_class" {
-  description = "RDS instance class (db.t3.small is roughly $25/month). Size it from target throughput: load validation measured a narrow band of 41 to 51 database transactions per completed execution across every clean workload type tested (no-op webhook, a representative 34-node real workflow, HTTP-heavy and binary-heavy variants), so required database TPS is roughly target executions/s x 45. As an upper reference point, a db.r6g.8xlarge-class Aurora writer sustained 22,512 TPS in the same validation series. The measurement is per EXECUTION, so workflows triggering sub-executions or heavy Code-node DB access sit above the band; verify against your database's measured transactions per second once live. Burstable classes (db.t3.*, db.t4g.*) also have low default connection limits that scale with instance memory. check.db_postgresdb_pool_size_fits_known_max_connections (database.tf) compares the autoscaler ceilings against the connections n8n can use on this class. That figure is measured on a live instance for db.t3.small (the default), reused for db.t4g.small, and estimated from nominal memory for the other classes in its table, where the live limit can be lower, so silence does not prove the ceilings fit; confirm the live connection budget (SHOW max_connections, reserved connections, and other clients). See docs/sandbox.md for the arithmetic and the threshold at the module defaults. Raising n8n_worker_keda_max_replicas or n8n_webhook_hpa_max_replicas past their defaults, raising n8n_main_hpa_max_replicas in multi-main mode (with n8n_main_hpa_min_replicas = 1 the check counts one main pod regardless of the maximum), or adding or raising any n8n_worker_pools max_replicas (its default is an empty list), without also raising this input (or lowering db_postgresdb_pool_size) increases that demand."
+  description = "RDS instance class. As a sizing guide, n8n makes about 45 database transactions per execution, so required TPS is roughly target executions per second x 45. Burstable classes (db.t3.*, db.t4g.*) have low connection limits: if you raise the worker, webhook or main replica maximums or add worker pools, raise this or lower db_postgresdb_pool_size. A plan-time check warns when the pools may exceed the class's connections. See docs/sandbox.md."
   type        = string
   default     = "db.t3.small"
 
@@ -1968,7 +1808,7 @@ variable "db_engine_version" {
 }
 
 variable "db_query_logging_enabled" {
-  description = "Create and attach a custom RDS parameter group that logs DDL and queries slower than 1 second and enforces rds.force_ssl = 1. Defaults to false to preserve upgrade compatibility: aws_db_instance.n8n ignores engine_version drift, so an existing instance may still run an older PostgreSQL major than db_engine_version, and RDS rejects a parameter group from the wrong major family. Enable this for a new deployment, or only after confirming the live instance major matches db_engine_version. Changing the attached parameter group takes effect on reboot. Ignored when create_database = false."
+  description = "Attaches a custom RDS parameter group that logs DDL and queries slower than 1 second and sets rds.force_ssl = 1. Enable it on a new deployment, or after confirming the live instance's PostgreSQL major version matches db_engine_version: RDS rejects a parameter group from the wrong major family. The change takes effect on reboot. Ignored when create_database = false."
   type        = bool
   default     = false
   nullable    = false
@@ -1982,30 +1822,16 @@ variable "db_multi_az" {
 
 variable "db_apply_immediately" {
   description = <<-EOT
-    Apply RDS instance modifications as soon as the apply runs, rather than
-    deferring them to the next maintenance window. Defaults to false, matching
-    the AWS default and leaving every existing deployment's behaviour
-    unchanged.
+    Applies RDS instance changes during the apply instead of in the next
+    maintenance window. Defaults to false.
 
-    Without it, changing db_instance_class reports "Apply complete" from
-    Terraform while AWS quietly queues the class change in
-    PendingModifiedValues for a maintenance window that can be days out, so
-    the instance keeps running on the old class. The apply output does not
-    say so; the only symptom is that every following terraform plan wants to
-    make the same instance_class change again, because the provider reads the
-    class that is actually running, and that repeats until the window passes.
-    Measured incident during load validation: a resize reported clean while
-    both the database and Redis stayed on their old classes, and both had to
-    be forced through the AWS CLI with --apply-immediately. Set this true for
-    the apply that carries a resize and verify the live class with aws rds
-    describe-db-instances (DBInstanceClass, and PendingModifiedValues empty),
-    then unset it so unrelated later modifications go back to honouring the
-    maintenance window. Expect the immediate path to take a while and, on a
-    Multi-AZ instance, to fail over: a db.t3.small to db.t3.medium change
-    measured 17 minutes end to end. Ignored when create_database = false;
-    an external database (for example an Aurora cluster you manage yourself)
-    needs apply_immediately set on your own aws_rds_cluster_instance
-    resources, where the same silent-deferral behaviour applies.
+    With false, a db_instance_class change reports "Apply complete" but AWS
+    queues it for the maintenance window, and every later plan shows the
+    same change until then. Set this to true for the apply that resizes the
+    instance, then unset it. An immediate resize takes several minutes and
+    fails over a Multi-AZ instance.
+
+    Ignored when create_database = false.
   EOT
   type        = bool
   default     = false
@@ -2018,13 +1844,13 @@ variable "db_apply_immediately" {
 }
 
 variable "db_storage_encrypted" {
-  description = "When true (the default), encrypt the RDS instance's storage, Performance Insights data, and the postgresql CloudWatch log group with a KMS key: a module-created Customer Managed KMS Key (aws_kms_key.db) unless db_kms_key_arn supplies an existing one, in which case the log group also needs db_logs_kms_key_arn before it is encrypted with that key rather than with CloudWatch's AWS-managed one. Clears Checkov findings CKV_AWS_16, CKV_AWS_354, and CKV_AWS_158. Flipping this from false to true on an existing RDS instance forces a replacement, because AWS does not support enabling storage encryption in place, so the upgrade path is snapshot then restore into a new encrypted instance. Set to false in your tfvars to preserve current behavior on pre-existing unencrypted deployments. The module-created CMK rotates annually and uses a 7-day deletion window (AWS minimum). Ignored when create_database = false."
+  description = "When true (the default), encrypts RDS storage, Performance Insights data and the postgresql log group with a KMS key: a module-created key (annual rotation, 7-day deletion window), or your own through db_kms_key_arn. Changing this on an existing instance replaces it; to encrypt an existing database, restore an encrypted copy of a snapshot into a new instance. Ignored when create_database = false. See docs/database.md."
   type        = bool
   default     = true
 }
 
 variable "create_db_kms_key" {
-  description = "When true (the default), the module creates and manages its own Customer Managed KMS Key for the RDS instance's storage, Performance Insights data and postgresql log group. Set to false to encrypt with a key you already own, which db_kms_key_arn must then supply. A static boolean rather than inferring the same thing from db_kms_key_arn being null, for the reason docs/customer-managed-infrastructure.md gives: the module gates aws_kms_key.db on this, a count cannot depend on a value Terraform only learns during apply, and inferring from the ARN would mean a key created in the same configuration (aws_kms_key.mine.arn) fails the plan outright. With this boolean the ARN is free to be computed. Ignored when db_storage_encrypted = false or create_database = false, where no CMK is used at all."
+  description = "When true (the default), the module creates the KMS key for RDS storage, Performance Insights data and the postgresql log group. Set to false to use a key you own, and supply it in db_kms_key_arn. Ignored when db_storage_encrypted = false or create_database = false. See docs/database.md."
   type        = bool
   default     = true
   nullable    = false
@@ -2041,7 +1867,7 @@ variable "create_db_kms_key" {
 }
 
 variable "db_kms_key_arn" {
-  description = "ARN of an existing KMS key to use for RDS storage encryption and Performance Insights data, instead of the module provisioning its own Customer Managed Key (aws_kms_key.db). Set this together with create_db_kms_key = false, which is the input that actually stops the module minting its own key; supplying the ARN alone changes nothing and raises the db_kms_key_arn_requires_module_managed_encrypted_database check. Set both when a central security team owns all KMS keys and Terraform modules are not permitted to create new ones. Left at its null default with create_db_kms_key = true, the module creates and manages its own CMK exactly as before, so the pair is a purely additive escape hatch with no change to current behavior. Because the module gates on the boolean and never on this value, the ARN itself may be computed, e.g. a KMS key created in the same configuration. This key is deliberately NOT used for the postgresql CloudWatch log group: CloudWatch Logs rejects a key whose policy does not grant the regional service principal (logs.<region>.amazonaws.com) kms:Encrypt, kms:Decrypt, kms:ReEncrypt*, kms:GenerateDataKey* and kms:DescribeKey, no AWS provider data source exposes a key policy, so the module cannot verify yours does, and the resulting failure lands while creating the log group before the RDS instance exists. The log group therefore falls back to CloudWatch's AWS-managed encryption, and a plan-time check says so; add that statement to your key policy and set db_logs_kms_key_arn to put the log group on your key too. RDS itself needs nothing beyond the default root statement, because it reaches the key through a grant. The module describes the key while planning, which requires kms:DescribeKey (already required of anyone creating an encrypted RDS instance, alongside kms:CreateGrant), so a key that is missing, disabled, pending deletion, asymmetric or not an encryption key fails the plan instead of the apply. The key must be in the same region this module deploys into; a key in another account is fine. Must be a KMS key ARN (arn:aws:kms:<region>:<account-id>:key/<key-id>), not an alias ARN. Ignored when db_storage_encrypted = false (nothing is encrypted with a CMK) or create_database = false (no module-managed RDS instance exists to encrypt); see the db_kms_key_arn_requires_module_managed_encrypted_database check for that footgun."
+  description = "ARN of an existing KMS key for RDS storage and Performance Insights encryption. Takes effect only with create_db_kms_key = false. Must be a key ARN, not an alias ARN, for an enabled symmetric encryption key in the module's region; another account is fine. The postgresql log group is not encrypted with this key unless you also set db_logs_kms_key_enabled and db_logs_kms_key_arn. Ignored when db_storage_encrypted = false or create_database = false. See docs/database.md."
   type        = string
   default     = null
 
@@ -2057,7 +1883,7 @@ variable "db_kms_key_arn" {
 }
 
 variable "db_logs_kms_key_enabled" {
-  description = "When true, the postgresql CloudWatch log group is encrypted with db_logs_kms_key_arn, which must then be set. Only meaningful alongside create_db_kms_key = false: on the module-managed key path the module's own CMK already carries the CloudWatch Logs statement and already encrypts the log group, so there is nothing to opt into. Defaults to false, which is what leaves the log group on CloudWatch's AWS-managed key on the bring-your-own-key path, still encrypted at rest but not with your CMK, and the db_kms_key_arn_does_not_encrypt_postgresql_logs check says so on every plan. A static boolean for the same reason as create_db_kms_key: data.aws_kms_key.db_logs_byo is gated on it, and a count cannot depend on an ARN computed during apply."
+  description = "When true, the postgresql CloudWatch log group is encrypted with db_logs_kms_key_arn, which must be set. Use it with create_db_kms_key = false. With false (the default) and your own RDS key, the log group uses CloudWatch's AWS-managed key. See docs/database.md."
   type        = bool
   default     = false
   nullable    = false
@@ -2074,7 +1900,7 @@ variable "db_logs_kms_key_enabled" {
 }
 
 variable "db_logs_kms_key_arn" {
-  description = "ARN of an existing KMS key to encrypt the postgresql CloudWatch log group with, on the bring-your-own-key path only. Setting this is your assertion that the key's policy grants logs.<region>.amazonaws.com kms:Encrypt, kms:Decrypt, kms:ReEncrypt*, kms:GenerateDataKey* and kms:DescribeKey; CloudWatch Logs rejects a key without that statement (InvalidParameterException on CreateLogGroup) and no AWS provider data source exposes a key policy, so the module cannot check on your behalf. See README.md -> \"Bring your own KMS key for RDS\" for the exact statement. Set this to the same ARN as db_kms_key_arn once that statement is in place, together with db_logs_kms_key_enabled = true, which is the input that actually opts the log group onto it; supplying the ARN alone changes nothing and raises the db_logs_kms_key_arn_requires_db_logs_kms_key_enabled check. Or point it at a different key your organization has already blessed for CloudWatch Logs. Left off (the default) while create_db_kms_key = false, the log group is encrypted with CloudWatch's AWS-managed key instead: still encrypted at rest, just not with your CMK, and the db_kms_key_arn_does_not_encrypt_postgresql_logs check states that out loud on every plan. Ignored when create_db_kms_key = true, because the module's own CMK already carries the statement and already encrypts the log group, and ignored when create_database = false or db_storage_encrypted = false for the same reasons db_kms_key_arn is. Subject to the same plan-time checks as db_kms_key_arn: same region, key usage ENCRYPT_DECRYPT, spec SYMMETRIC_DEFAULT, Enabled state, and a key ARN rather than an alias ARN."
+  description = "ARN of an existing KMS key for the postgresql CloudWatch log group, usually the same as db_kms_key_arn. Takes effect only with db_logs_kms_key_enabled = true and create_db_kms_key = false. The key policy must grant logs.<region>.amazonaws.com kms:Encrypt, kms:Decrypt, kms:ReEncrypt*, kms:GenerateDataKey* and kms:DescribeKey; the module cannot check this, and the log group fails to create without it. Same key requirements as db_kms_key_arn. See docs/database.md."
   type        = string
   default     = null
 
@@ -2087,7 +1913,7 @@ variable "db_logs_kms_key_arn" {
 }
 
 variable "db_snapshot_identifier" {
-  description = "Identifier (or ARN, which is required for a snapshot shared from another account) of an RDS snapshot to restore the module-managed database from, instead of creating an empty one. This is the missing half of n8n_encryption_key: that input exists so a rebuilt stack can decrypt credentials an existing database already holds, and until this input existed the only way to reach that state was to restore outside the module and point at it with create_database = false, giving up the module's management of the subnet group, security group, CMK, log group retention, Enhanced Monitoring and Performance Insights. Restore and encryption key go together: restoring a database without also supplying the original n8n_encryption_key leaves every stored credential in it permanently unreadable. Four things behave differently on this path, all verified against the RestoreDBInstanceFromDBSnapshot API and the AWS provider rather than assumed. (1) This forces a replacement. snapshot_identifier is ForceNew, so setting it on a deployment that already has a database destroys that database and restores this snapshot in its place; it is meant for a fresh stack, not as a way to reload an existing one. (2) The master password still applies: RestoreDBInstanceFromDBSnapshot takes no password parameter, but the provider issues a ModifyDBInstance immediately after the restore, so the module's generated password becomes the restored instance's master password. (3) Encryption comes from the snapshot and cannot be changed while restoring. Both db_storage_encrypted and the KMS key must therefore describe what the snapshot already is: an encrypted snapshot needs db_storage_encrypted = true and db_kms_key_arn set to that snapshot's own key, and an unencrypted one needs db_storage_encrypted = false. Get it wrong and Terraform wants to replace the instance on every apply, because both arguments are ForceNew and neither can be satisfied in place; re-encrypt by copying the snapshot to a new key first. Plan-time checks catch all three of those combinations. (4) RDS ignores the database name when restoring a PostgreSQL snapshot, so the restored instance keeps its own, while this module hardcodes n8n_enterprise and db_name is ForceNew too. A snapshot whose database is named anything else therefore produces a permanent replacement diff, and nothing can check it: no data source exposes a snapshot's database name. Use a snapshot taken from a module-managed instance. Ignored when create_database = false, where the module manages no instance to restore into."
+  description = "Identifier of an RDS snapshot to restore the module-managed database from, or its ARN for a snapshot shared from another account. Use it on a new stack, together with the original n8n_encryption_key, or the restored credentials are unreadable. Setting it on a deployment that already has a database destroys and replaces that database. db_storage_encrypted and db_kms_key_arn must match the snapshot's encryption, and the snapshot's database must be named n8n_enterprise, so use a snapshot of a module-managed instance. Ignored when create_database = false."
   type        = string
   default     = null
 
@@ -2109,7 +1935,7 @@ variable "db_allocated_storage" {
 }
 
 variable "db_max_allocated_storage" {
-  description = "Upper bound in GiB for RDS Storage Autoscaling on the managed instance. null (the default) leaves autoscaling off, so AWS never grows storage on its own. When set, AWS grows allocated_storage automatically as free space runs low, up to this ceiling, and the AWS provider hides the resulting allocated_storage drift from the next plan, so no lifecycle.ignore_changes is needed. Must be a whole number of GiB at least 10% greater than db_allocated_storage (AWS rejects anything less with 'Invalid max storage size') and at most 65536 GiB, RDS PostgreSQL's 64 TiB storage ceiling. AWS checks the 10% floor against the live allocated size, which can exceed db_allocated_storage once storage has grown. To turn autoscaling off after storage has grown, set this to null and raise db_allocated_storage to the live allocated size in the same apply: without the raise, the plan tries to shrink storage, which AWS rejects, and raising db_allocated_storage first can fail this input's 10% validation. To let storage grow further, raise this ceiling. Ignored when create_database = false."
+  description = "Upper limit in GiB for RDS storage autoscaling. Null (the default) leaves autoscaling off. Must be at least 10% above db_allocated_storage and at most 65536. To turn autoscaling off after storage has grown, set this to null and raise db_allocated_storage to the live allocated size in the same apply. Ignored when create_database = false."
   type        = number
   default     = null
 
@@ -2186,7 +2012,7 @@ variable "db_skip_final_snapshot" {
 }
 
 variable "db_final_snapshot_identifier" {
-  description = "Name of the final DB snapshot to create when db_skip_final_snapshot = false. Required in that case; must be null when db_skip_final_snapshot = true. Must start with a letter, contain only letters, digits and hyphens, and neither end with a hyphen nor contain two consecutive hyphens (the RDS snapshot identifier rule). Must be unique across the account and region; if a snapshot with this identifier already exists, destroy fails. Good practice is to include a deployment identifier. Takes effect from the value in Terraform state, so apply a change to it before running terraform destroy. Ignored when create_database = false."
+  description = "Name of the final snapshot taken when db_skip_final_snapshot = false. Required in that case and must be null otherwise. Must be unique in the account and region, or destroy fails. Apply a change to it before you run terraform destroy. Ignored when create_database = false."
   type        = string
   default     = null
 
@@ -2233,7 +2059,7 @@ variable "db_delete_automated_backups" {
 }
 
 variable "db_allowed_cidr_blocks" {
-  description = "Additional CIDR blocks allowed to reach the module-managed RDS instance on port 5432, appended to the VPC CIDR (which is always allowed so nodes and pods can connect). Use this for a corporate network, VPN pool, or peered VPC rather than attaching a standalone aws_security_group_rule at the root, because a root-level rule is not tracked by the module's inline ingress block and gets stripped on the next plan. Duplicates, including a repeat of the VPC CIDR, are collapsed. Ignored when create_database = false: the module creates no RDS instance to attach a security group to, so this rule would front nothing."
+  description = "Extra CIDR blocks allowed to reach the module-managed RDS instance on port 5432, in addition to the VPC CIDR. Use it for a corporate network, VPN or peered VPC. Do not add your own rule to the module's security group instead: the next apply removes it. Ignored when create_database = false."
   type        = list(string)
   default     = []
 
@@ -2244,7 +2070,7 @@ variable "db_allowed_cidr_blocks" {
 }
 
 variable "db_allowed_security_group_ids" {
-  description = "Security group IDs allowed to reach the module-managed RDS instance on port 5432, in addition to the always-allowed VPC CIDR. Preferred over db_allowed_cidr_blocks for sources inside the VPC: membership follows the instances rather than their addresses, so the rule survives subnet changes and IP reuse. Use it for a bastion, a migration runner, or an app tier that already has its own group. No rule is created when the list is empty. Ignored when create_database = false: the module creates no RDS instance to attach a security group to, so this rule would front nothing."
+  description = "Security group IDs allowed to reach the module-managed RDS instance on port 5432, in addition to the VPC CIDR. Prefer it to db_allowed_cidr_blocks for sources inside the VPC, such as a bastion or a migration runner. Ignored when create_database = false."
   type        = list(string)
   default     = []
 
@@ -2261,7 +2087,7 @@ variable "create_database" {
 }
 
 variable "db_host" {
-  description = "External database host. Required when create_database = false. Ignored otherwise. Use this to pass in an Amazon Aurora cluster endpoint or any external PostgreSQL host. The database name n8n connects to on this host is not configurable -- it is hardcoded to \"n8n_enterprise\" on both the create_database = true and = false paths (n8n.tf), so pointing this at a host that already runs an n8n deployment from this module shares the exact database and tables, not merely the RDS instance. This is the supported \"migrate to a new stack, keep the same RDS instance\" pattern (stop the old writer first, then cut over) confirmed live for this PR -- it is not true concurrent multi-tenant sharing of one instance across logically separate deployments, which this module does not support today."
+  description = "External PostgreSQL host, such as an Aurora cluster endpoint. Required when create_database = false and ignored otherwise. n8n always connects to the database named \"n8n_enterprise\" on it. Do not point two running deployments at the same host: they would share one database."
   type        = string
   default     = null
 
@@ -2279,7 +2105,7 @@ variable "db_password" {
 }
 
 variable "db_password_secret_ref" {
-  description = "Existing Kubernetes Secret carrying the database password, instead of supplying the value through db_password. name is the Secret's name in var.namespace; key defaults to \"password\", matching the chart's database.passwordSecret.key default. Required on two paths: the external database path (create_database = false, as the counterpart to db_password), and the module-managed write-only path (create_database = true with db_password_write_only = true), since the module cannot copy a write-only value into a Kubernetes Secret it manages. Disallowed (must stay null) when create_database = true and db_password_write_only = false; aws_db_instance.n8n (database.tf) needs the password's actual value to provision the instance in that case, and a Kubernetes Secret name cannot supply it. Setting this alongside db_password is rejected at plan time, and so is setting neither when create_database = false. The module does not read the Secret's value on either required path."
+  description = "Existing Kubernetes Secret in var.namespace that holds the database password. key defaults to \"password\". Use it in place of db_password when create_database = false, and it is required when db_password_write_only = true. Must be null when the module generates the password (create_database = true without db_password_write_only). The module does not read the Secret."
   type = object({
     name = string
     key  = optional(string)
@@ -2308,7 +2134,7 @@ variable "db_password_secret_ref" {
 }
 
 variable "db_password_write_only" {
-  description = "When true, the module writes the RDS master password through aws_db_instance.n8n's write-only password_wo argument (sourced from db_password_wo) instead of generating a password with random_password.db_password and storing it in plain text in Terraform state. Requires db_password_wo to be set and db_password_secret_ref to reference a Kubernetes Secret you populate yourself (for example, synced from AWS Secrets Manager via External Secrets Operator), the module cannot copy a write-only value into kubernetes_secret.n8n_db, so it creates no managed Secret and the db_password output is null on this path. Ignored (must stay false) when create_database = false; the module never manages a password for an external database. Safe to set from the first apply of a new deployment. On an EXISTING password-managed instance, follow the migration recipe in README.md -> \"Switching to the write-only RDS password\" rather than flipping it directly, because of the open provider bug hashicorp/terraform-provider-aws#42582."
+  description = "When true, the module sets the RDS master password from db_password_wo through a write-only argument, so the password is never stored in Terraform state. Requires db_password_wo and db_password_secret_ref; the module creates no database Secret and the db_password output is null. Must be false when create_database = false. Safe on a new deployment. On an existing instance, follow the migration steps in docs/database.md."
   type        = bool
   default     = false
   nullable    = false
@@ -2320,7 +2146,7 @@ variable "db_password_write_only" {
 }
 
 variable "db_password_wo" {
-  description = "RDS master password, accepted as an ephemeral, write-only value so this module never persists it in plan or state files. That holds end to end only if the calling root passes an ephemeral value too, for example an ephemeral input variable or an ephemeral resource: a non-ephemeral root input variable is saved in the caller's plan file. Required when db_password_write_only = true; must stay null otherwise, because the module generates its own password in that mode. Must meet the RDS for PostgreSQL master password rules: 8 to 128 printable ASCII characters, excluding /, \", @ and space. An empty value is rejected rather than passed on, because the AWS provider silently skips an empty write-only password on update, which would turn a rotation into a no-op. Feed this from your own ephemeral source, for example an ephemeral resource backed by AWS Secrets Manager or SSM Parameter Store in the calling root, so the value never touches state on the caller's side either. Keep the Kubernetes Secret referenced by db_password_secret_ref in sync with the same value: Terraform never copies one into the other."
+  description = "RDS master password as an ephemeral, write-only value. Required when db_password_write_only = true and null otherwise. Pass it from an ephemeral source in your root module (an ephemeral variable or resource), or it is saved in your plan file. Must be 8 to 128 printable ASCII characters, excluding /, \", @ and space. Keep the Secret in db_password_secret_ref in sync with it yourself. See docs/database.md."
   type        = string
   ephemeral   = true
   sensitive   = true
@@ -2372,36 +2198,18 @@ variable "db_password_wo_version" {
 
 variable "db_ping_timeout_ms" {
   description = <<-EOT
-    Milliseconds n8n allows for its database health-check ping before declaring the
-    connection down (`DB_PING_TIMEOUT_MS`). Leave null for n8n's own default of
-    5000. Neither the chart nor `n8n_extra_env` can set this: the chart has no
-    values path for it and `DB_` is a module-managed prefix, so this variable is
-    the only way to reach it.
+    Milliseconds n8n allows for its database health-check ping before it
+    treats the connection as down (`DB_PING_TIMEOUT_MS`). Null uses n8n's
+    default of 5000. This input is the only way to set it.
 
-    Raise this when pods return 503s under load while the database itself is idle.
-    n8n's ping acquires a connection from the SAME pool that serves request
-    traffic (`pool.connect()` in `db-connection-monitor.ts`, raced against this
-    timeout), so a pool saturated by ordinary load makes the ping time out even
-    though the database is perfectly healthy. One timed-out ping sets
-    `connectionState.connected = false`, and a global middleware in
-    `abstract-server.ts` then answers every request to that pod with a 503,
-    creating no execution row and writing no log line at the failure site.
+    Raise it when pods return 503s under load while the database is idle.
+    The ping uses the same connection pool as requests, so a saturated pool
+    makes the ping time out, and the pod then answers every request with a
+    503.
 
-    Measured on a production deployment with a pool size of 5: 16 to 54 connection
-    requests pending per pod, acquire times of 2 to 14 seconds, 91 of 160
-    webhook-processor pods affected, roughly two thirds of all requests failing,
-    with Aurora and PgBouncer both idle throughout and `cl_waiting` at zero.
-
-    This ping calls `pool.connect()`, so it is also subject to
-    db_postgresdb_connection_timeout_ms when that timeout fires first. Raising
-    only this value above the connection timeout does not extend the health
-    check's acquisition deadline.
-
-    Size the pool from measured concurrent database operations and pool-wait
-    time, while keeping aggregate capacity across all replicas within PgBouncer
-    and database limits. Raise this timeout when the queue cannot be removed, or
-    as defence in depth: it costs a slower reaction to a genuinely dead database,
-    which is a far cheaper failure than silently returning 503 for live traffic.
+    The ping is also limited by db_postgresdb_connection_timeout_ms,
+    whichever is lower. A higher value means n8n reacts more slowly to a
+    database that is really down.
   EOT
   type        = number
   default     = null
@@ -2434,28 +2242,13 @@ variable "db_ping_interval_seconds" {
 
 variable "db_ping_max_failures_before_recovery" {
   description = <<-EOT
-    Consecutive failed database pings before n8n destroys and recreates the
-    connection pool (`DB_PING_MAX_FAILURES_BEFORE_RECOVERY`). Leave null for n8n's
-    own default of 3. Unsettable through the chart or `n8n_extra_env`, see
-    db_ping_timeout_ms.
+    Consecutive failed database pings before n8n destroys and recreates its
+    connection pool (`DB_PING_MAX_FAILURES_BEFORE_RECOVERY`). Null uses
+    n8n's default of 3. This input is the only way to set it.
 
-    n8n waits for the interval before each attempt and schedules the next attempt
-    only after the previous one finishes. At the defaults, three failures therefore
-    trigger recovery after roughly 6 seconds when each ping fails immediately, but
-    after roughly 21 seconds when each ping consumes the full 5-second timeout, as
-    happens when pool saturation leaves `pool.connect()` queued. The response is
-    destructive: n8n tears down the pool, recreates it, and suspends connection
-    acquisition while it does, so every in-flight query on that pod waits. When the
-    pings are failing because the pool is saturated rather than because the database
-    is unreachable, that is a feedback loop: saturation causes ping failure causes
-    teardown causes every query stalling causes more saturation.
-
-    n8n's own source acknowledges this shape. The class comment in
-    `db-connection-monitor.ts` notes that a failed ping can mean "a saturated pool
-    rather than a lost connection, and destroying the pool would abort every
-    pending acquisition", then applies that reasoning only to sqlite and performs
-    the destructive recovery on Postgres regardless. Raising this widens the margin
-    before that path is taken.
+    Recreating the pool stalls every running query on the pod. Raise this
+    when pings fail because the pool is saturated, not because the database
+    is unreachable. See db_ping_timeout_ms.
   EOT
   type        = number
   default     = null
@@ -2471,29 +2264,16 @@ variable "db_ping_max_failures_before_recovery" {
 
 variable "db_postgresdb_connection_timeout_ms" {
   description = <<-EOT
-    Milliseconds pg-pool allows for establishing a PostgreSQL connection or
-    waiting for the per-process pool to free a slot
-    (`DB_POSTGRESDB_CONNECTION_TIMEOUT`). Leave null for n8n's own default of
-    20000. Zero disables pg-pool's acquisition timeout. Neither the chart nor
-    `n8n_extra_env` can set this: the chart has no values path for it and `DB_`
-    is a module-managed prefix.
+    Milliseconds n8n waits to open a PostgreSQL connection or to get a free
+    slot in its connection pool (`DB_POSTGRESDB_CONNECTION_TIMEOUT`). Null
+    uses n8n's default of 20000. Zero disables the timeout. This input is
+    the only way to set it.
 
-    This also applies to the database monitor's `pool.connect()` call. The
-    monitor separately races that call against `DB_PING_TIMEOUT_MS`, so the two
-    settings are configured separately but are not runtime-independent. The
-    effective health-check acquisition deadline is whichever timeout fires
-    first.
+    It also limits the database health-check ping, together with
+    db_ping_timeout_ms: whichever is lower applies.
 
-    Raising this is not a fix for pool saturation. Measured on a live
-    deployment, acquire time climbed smoothly past 25 seconds over a two-hour
-    run, so any fixed value is crossed eventually and only the timing moves.
-    Size db_postgresdb_pool_size from measured concurrent database operations
-    and pool-wait time, and verify that the aggregate maximum across all main,
-    worker, and webhook replicas, plus every n8n_worker_pools max_replicas,
-    fits the PgBouncer and database connection budgets. Each pool is one more
-    autoscaler that can reach its own ceiling independently, and its pods
-    open the same pool_size connections as the default workers. Exposed here because the knob governing the failure should be
-    settable, including downward for fail-fast behaviour.
+    Raising it does not fix a saturated pool. Size db_postgresdb_pool_size
+    instead.
   EOT
   type        = number
   default     = null
@@ -2513,7 +2293,7 @@ variable "db_postgresdb_connection_timeout_ms" {
 }
 
 variable "db_postgresdb_pool_size" {
-  description = "Maximum TypeORM connection pool slots per n8n process. pg-pool creates connections lazily and checks out a slot only while a database query or transaction is active, so this is not a one-to-one match for concurrent workflows or requests. Size it from measured concurrent database operations and pool-wait time. Multiply it by the maximum main, worker, and webhook replica counts plus the sum of every n8n_worker_pools max_replicas to verify that aggregate capacity fits the PgBouncer and database connection budgets. A waiter is bounded by db_postgresdb_connection_timeout_ms unless that timeout is zero. For a module-managed database with a known instance class, check.db_postgresdb_pool_size_fits_known_max_connections (database.tf) warns at plan time when this arithmetic exceeds the connections n8n can use on db_instance_class (max_connections minus the slots reserved for superusers and RDS's internal role; see database.tf). That figure is measured for db.t3.small, reused for db.t4g.small, and estimated from nominal memory for the other classes in the table, where silence does not prove the connection pools fit; confirm the live connection budget (SHOW max_connections, reserved connections, and other clients). The default of 9 is sized so the module's default autoscaler ceilings fit the measured budget of the default db_instance_class (db.t3.small); see docs/sandbox.md for the arithmetic."
+  description = "Maximum database connections per n8n process. Multiply it by the maximum main, worker and webhook replica counts, plus every n8n_worker_pools max_replicas, and check the total fits the database's (or PgBouncer's) connection limit. A plan-time check warns when it may not fit db_instance_class. The default of 9 fits the default replica maximums on db.t3.small. See docs/sandbox.md."
   type        = number
   default     = 9
 
@@ -2524,7 +2304,7 @@ variable "db_postgresdb_pool_size" {
 }
 
 variable "db_postgresdb_ssl_enabled" {
-  description = "Whether n8n connects to the database over SSL. Set to true (the default) for direct connections to RDS or Aurora. By default the connection is encrypted but the server certificate is not verified, because the RDS CA is not in Node.js's default trust store; set db_postgresdb_ssl_reject_unauthorized = true and db_postgresdb_ssl_ca_pem to verify it (see docs/postgresql-tls.md). Set to false when n8n connects to an in-cluster connection pooler (e.g. PgBouncer) that handles SSL on its upstream leg. The pod-to-pod traffic then stays inside the cluster network."
+  description = "Whether n8n connects to the database over TLS. With true (the default), the connection is encrypted but the server certificate is not verified unless you also set db_postgresdb_ssl_reject_unauthorized and db_postgresdb_ssl_ca_pem. Set to false when n8n connects to an in-cluster pooler such as PgBouncer that handles TLS to the database. See docs/postgresql-tls.md."
   type        = bool
   default     = true
 
@@ -2536,7 +2316,7 @@ variable "db_postgresdb_ssl_enabled" {
 }
 
 variable "db_postgresdb_ssl_reject_unauthorized" {
-  description = "Whether n8n validates the database server's TLS certificate against a trusted CA, instead of only encrypting the connection. Maps to DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED. Defaults to false, preserving the module's existing behavior described on db_postgresdb_ssl_enabled: a direct connection to RDS/Aurora negotiates TLS but skips certificate verification, because RDS's server certificate chains to Amazon's own RDS-specific CA (rds-ca-rsa2048-g1 and friends), which is not in Node.js's default trust store (unlike Amazon's public Amazon Trust Services roots). Set to true to verify the certificate; supply db_postgresdb_ssl_ca_pem with the RDS CA bundle unless the pod image's own trust store already carries it. Ignored when db_postgresdb_ssl_enabled = false (there is no TLS connection to verify the certificate of), which check.db_postgresdb_ssl_reject_unauthorized_requires_ssl_enabled flags. See docs/postgresql-tls.md."
+  description = "Whether n8n verifies the database server's TLS certificate (DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED). Defaults to false: the connection is encrypted but not verified, because the RDS CA is not in Node.js's trust store. Set to true and supply the RDS CA bundle in db_postgresdb_ssl_ca_pem. Ignored when db_postgresdb_ssl_enabled = false. See docs/postgresql-tls.md."
   type        = bool
   default     = false
 
@@ -2548,7 +2328,7 @@ variable "db_postgresdb_ssl_reject_unauthorized" {
 }
 
 variable "db_postgresdb_ssl_ca_pem" {
-  description = "PEM-encoded CA certificate bundle n8n trusts for the database TLS connection, covering both the module-managed RDS path and the external db_host path. When set while db_postgresdb_ssl_enabled = true, the module passes it, with surrounding whitespace trimmed, to the n8n Helm chart's database.ssl.ca value. The chart renders it into its own ConfigMap as DB_POSTGRESDB_SSL_CA for the main, worker, and webhook-processor pods, so a Helm rollback restores the previous CA and a CA change rolls the pods. Required in practice for db_postgresdb_ssl_reject_unauthorized = true against the module-managed RDS instance: AWS's RDS CA is not a publicly trusted root, so Node.js rejects the server certificate without it. Use the bundle for your region, https://truststore.pki.rds.amazonaws.com/<region>/<region>-bundle.pem, and pass it with file(); the module never fetches it itself. The trimmed bundle may be at most 131050 bytes in UTF-8 (CRLF line endings count as two bytes per line break), because the chart passes it to each container as an environment variable and Linux refuses to start a process whose single environment string exceeds 128 KiB. That rules out the combined global-bundle.pem (about 170 KB); concatenate only the regional bundles you need instead. See docs/postgresql-tls.md for the full procedure and AWS's CA rotation schedule. Not delivered when db_postgresdb_ssl_enabled = false, and delivered but unused when db_postgresdb_ssl_reject_unauthorized = false; a plan-time warning fires in both cases. Defaults to null, which omits the database.ssl chart value entirely and changes nothing for existing deployments."
+  description = "PEM-encoded CA bundle n8n trusts for the database TLS connection. Needed with db_postgresdb_ssl_reject_unauthorized = true against RDS. Use your region's bundle, https://truststore.pki.rds.amazonaws.com/<region>/<region>-bundle.pem, and pass it with file(). At most 131050 bytes, which rules out the combined global-bundle.pem. Changing it rolls the pods. Has no effect when db_postgresdb_ssl_enabled or db_postgresdb_ssl_reject_unauthorized is false. See docs/postgresql-tls.md."
   type        = string
   default     = null
 
@@ -2616,7 +2396,7 @@ variable "redis_node_type" {
 }
 
 variable "redis_high_availability_enabled" {
-  description = "When true, provision Redis as a two-node aws_elasticache_replication_group (one primary, one replica) with automatic_failover_enabled and multi_az_enabled, instead of the default single-node aws_elasticache_cluster. Redis backs the Bull queue that distributes executions across workers and the multi-main leader election, so the default single node is a single point of failure: a node or AZ event stalls both until ElastiCache replaces it. Both nodes use redis_node_type, so the Redis cost roughly doubles. What this buys is that the QUEUE SURVIVES the node loss, not that n8n rides the failover out: measured on a live cluster, ElastiCache promotes the replica in about 20 seconds and every main, worker and webhook pod exits and restarts during that window (n8n's RedisClientService calls process.exit once Redis has been unreachable for QUEUE_BULL_REDIS_TIMEOUT_THRESHOLD; raising that threshold to 30s was tried and still fell short of this failover, though a larger reconnect budget can ride one out, and wiring that threshold up is the follow-up in PR #77). Recovery is automatic and takes well under a minute, and the queued executions are still there on the promoted node. Compare that with the single-node default, where a lost node means waiting for AWS to build a new one and the queue is gone with it. FLIPPING THIS ON A DEFAULT DEPLOYMENT REPLACES REDIS: the two topologies are different resource types, so no `moved` block can bridge them and Terraform destroys the cluster before creating the replication group. Every queued and in-flight execution in Redis at that moment is lost. A deployment that already has redis_transit_encryption_enabled = true is on a replication group already, so Terraform modifies that replication group in place rather than replacing it. Live testing confirmed that the provider converges this direction in stages: the first apply raises the node count through ElastiCache's IncreaseReplicaCount API and returns with automatic failover still disabled; rerun plan and apply after the group is available to enable failover. The default redis_apply_immediately = false schedules that second change for the maintenance window; set it to true for the second apply to activate failover immediately, then unset it. Drain first and see README → \"Adding high availability to an encrypted group\" for the measured sequence."
+  description = "When true, Redis is a two-node ElastiCache replication group (primary and replica in different AZs) with automatic failover, instead of a single node. Queued executions then survive a node loss; n8n pods still restart during a failover unless you raise n8n_redis_timeout_threshold. Redis cost roughly doubles. Enabling it on a default deployment replaces Redis and loses every queued and running execution, so drain first. On a group that already has transit encryption it is an in-place change that takes two applies. See docs/redis.md."
   type        = bool
   default     = false
 
@@ -2644,7 +2424,7 @@ variable "redis_snapshot_retention_limit" {
 }
 
 variable "redis_maxmemory_policy" {
-  description = "Eviction policy for the module-managed ElastiCache Redis, written to a module-managed aws_elasticache_parameter_group's maxmemory-policy parameter and attached to whichever topology redis_high_availability_enabled, redis_transit_encryption_enabled, or redis_kms_encryption_enabled selects. Defaults to \"noeviction\": AWS documents the maxmemory-policy default for node-based clusters as volatile-lru (https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ParameterGroups.Engine.html), which evicts keys carrying a TTL once Redis runs out of memory, and some of n8n's Bull queue keys (job locks) carry a TTL, so queue state could be silently removed under memory pressure. With noeviction, a full Redis instead rejects every write that needs memory with an OOM error: enqueues, Bull lock renewals (n8n does not retry a stalled job), and n8n's cache, which shares this Redis in queue mode. Size Redis for the queue and the cache together and alert on memory use; see README -> \"Redis eviction policy\". maxmemory-policy is a dynamic parameter: AWS applies a change to it immediately on every node already using the parameter group, independent of redis_apply_immediately. Changing this input therefore takes effect on the next apply, not at the next maintenance window, regardless of how redis_apply_immediately is set. The first attach of the parameter group on upgrade was also observed to take effect immediately with redis_apply_immediately = false on the single-node aws_elasticache_cluster (live test, in-sync within about 40 seconds, no reboot); the replication-group topology has not been verified live, so check the cache's parameter group status after applying there. Pin this to volatile-lru to keep pre-existing eviction behavior unchanged. Avoid the allkeys-* policies: they can also evict Bull job data, which has no TTL, so they are worse for the queue than the old default. Rolling back to a module version without this input needs a manual step first; see the README."
+  description = "Eviction policy (maxmemory-policy) for the module-managed Redis. The default, \"noeviction\", never removes queue keys: a full Redis rejects writes with an OOM error instead, so size Redis for the queue and n8n's cache together and alert on memory use. Avoid the allkeys-* policies, which can evict job data. A change applies immediately, whatever redis_apply_immediately is set to. See docs/redis.md."
   type        = string
   default     = "noeviction"
   nullable    = false
@@ -2659,7 +2439,7 @@ variable "redis_maxmemory_policy" {
 }
 
 variable "n8n_redis_timeout_threshold" {
-  description = "Milliseconds n8n will keep trying to reach Redis before it gives up and exits the process, wired to QUEUE_BULL_REDIS_TIMEOUT_THRESHOLD. Leave null (the default) to use the chart's 10000, which is n8n's own default and what every existing deployment already runs. Raise it when redis_high_availability_enabled = true and you would rather n8n rode a failover out than restarted: with the default, an ElastiCache promotion outlasts the budget and every main, worker and webhook pod exits and is restarted by Kubernetes. Pick the value deliberately, because the budget is coarser than it looks. n8n does not set ioredis's connectTimeout, so it stays at 10s, and a connect to a demoted primary hangs for that full 10s before failing. Each failed attempt therefore spends about 11.1s of this budget, making the effective values 11.1s, 33.2s and 66.4s for settings of 10s, 30s and 60s. 30000 was measured failing by 1.1 seconds against a 25 second outage; 60000 survived every case measured. 60000 is also confirmed against a real ElastiCache failover, where no container terminated and the endpoint stayed stale for 48 seconds, leaving about 20 seconds of headroom. That is one observed failover, so treat it as a good default rather than a guarantee. See README → \"Surviving a Redis failover without restarting\" for the measurements."
+  description = "Milliseconds n8n keeps trying to reach Redis before it exits (QUEUE_BULL_REDIS_TIMEOUT_THRESHOLD). Null (the default) uses 10000. With redis_high_availability_enabled = true, set 60000 so pods ride out a failover instead of restarting; 30000 is not enough. The trade-off is that pods take as long to restart when Redis is really down. See docs/redis.md."
   type        = number
   default     = null
 
@@ -2679,7 +2459,7 @@ variable "n8n_redis_timeout_threshold" {
 }
 
 variable "redis_transit_encryption_enabled" {
-  description = "Whether n8n and KEDA connect to Redis over TLS. Meaning depends on create_elasticache. With create_elasticache = true (the default), this ALSO provisions a generated AUTH token on the ElastiCache the module manages: Redis sits in private subnets behind a security group that admits only VPC traffic by default (isolation by network boundary), and this input adds encryption and credential-based isolation on top of that, worth doing when queue payloads (workflow execution data) crossing the VPC in cleartext, or an unauthenticated Redis after a network-boundary breach, are risks you need closed. Independent of redis_high_availability_enabled: this buys encryption and authentication only, and leaves the cache at one node. CHANGING THIS ON AN EXISTING create_elasticache = true DEPLOYMENT REPLACES REDIS: AWS exposes the AUTH token only on aws_elasticache_replication_group, so enabling it moves a default deployment off aws_elasticache_cluster, which drops every job queued at that moment. Drain workers and pick a maintenance window. Enabling it on a deployment that is ALREADY on a replication group (redis_high_availability_enabled = true) is supported but takes three applies, not one: AWS refuses a direct plaintext-to-encrypted transition and requires the group to pass through transit_encryption_mode = preferred first, and it refuses an AUTH token until the mode is required. Setting this variable on its own therefore plans clean and then fails at apply. Drive the migration with redis_transit_encryption_mode and redis_apply_immediately instead. The full sequence was run against a live cluster with a client connection held open across every step and interrupted service at no point; see README for the three steps, their measured durations, and why the third one is not optional. Retrieve the generated token with `terraform output -raw redis_auth_token`. With create_elasticache = false, this instead declares that the external Redis at redis_host speaks TLS: the module does not verify this, so setting it against a plaintext endpoint is a connection failure, not a security hole, and leaving it false against a TLS-only endpoint fails the same way in reverse. The module does not generate a token for a Redis it does not manage; supply one via redis_auth_token if your external Redis requires AUTH. redis_transit_encryption_mode and redis_apply_immediately describe the module-managed migration lever specifically and do not apply on this path. Worker queue-depth autoscaling picks up TLS (and the AUTH token, when active) on either path via KEDA's Redis triggers."
+  description = "Whether n8n and KEDA connect to Redis over TLS. With create_elasticache = true (the default), it also turns on TLS and a generated AUTH token on the module-managed Redis; read the token with terraform output -raw redis_auth_token. Enabling it on a default deployment replaces Redis and loses queued executions, so drain first. On an existing replication group, setting it alone fails at apply: follow the three-step migration in docs/redis-tls.md. With create_elasticache = false, it only declares that redis_host uses TLS; supply any token through redis_auth_token."
   type        = bool
   default     = false
 
@@ -2691,7 +2471,7 @@ variable "redis_transit_encryption_enabled" {
 }
 
 variable "redis_kms_encryption_enabled" {
-  description = "When true, encrypt Redis at rest with a module-created Customer Managed KMS Key (aws_kms_key.redis). Defaults to false, which leaves the default standalone aws_elasticache_cluster unencrypted at rest: Redis OSS at-rest encryption is available only on aws_elasticache_replication_group. Existing replication-group paths selected by HA or TLS are encrypted with the ElastiCache-managed key because redis.tf sets at_rest_encryption_enabled = true there. kms_key_id is also replication-group-only, so this is one of three variables (alongside redis_high_availability_enabled and redis_transit_encryption_enabled) that independently select the replication group. Setting this true on a default deployment replaces the standalone cache with a one-node replication group and drops queued work; drain the queue and use a maintenance window. On an existing replication group, changing kms_key_id is also ForceNew. The CMK rotates annually and uses a 7-day deletion window (AWS minimum). Ignored when create_elasticache = false."
+  description = "When true, encrypts Redis at rest with a module-created KMS key (annual rotation, 7-day deletion window). With false (the default), a single-node Redis is unencrypted at rest, and a replication group (high availability or transit encryption on) uses the ElastiCache-managed key. Changing it replaces Redis and loses queued executions, so drain first. Ignored when create_elasticache = false. See docs/build-time-decisions.md."
   type        = bool
   default     = false
 
@@ -2702,7 +2482,7 @@ variable "redis_kms_encryption_enabled" {
 }
 
 variable "redis_transit_encryption_mode" {
-  description = "Which clients the Redis replication group accepts while transit encryption is on. \"required\" (the default) accepts TLS only, and is where a deployment should end up. \"preferred\" accepts TLS AND plaintext on the same endpoint at the same time, which is the only way AWS allows transit encryption to be turned on for a replication group that already exists: it refuses a direct disabled-to-enabled transition and demands a pass through preferred first. That makes this input the migration lever rather than a tuning knob. A caller creating Redis for the first time should leave it alone; a caller adding redis_transit_encryption_enabled to a deployment already running redis_high_availability_enabled sets it to \"preferred\" for one apply and then back to \"required\", with redis_apply_immediately = true throughout. See README → \"Adding TLS to an existing replication group\" for the full sequence, including where the pods have to roll. Only written when redis_transit_encryption_enabled = true, since it describes a property of transit encryption; ignored otherwise. Sitting on \"preferred\" indefinitely is valid as far as AWS is concerned but leaves the endpoint accepting cleartext, so it defeats the point of enabling the feature."
+  description = "Which clients the Redis replication group accepts while transit encryption is on. \"required\" (the default) accepts TLS only. \"preferred\" accepts TLS and plaintext, and is only a temporary step for adding TLS to a replication group that already exists. Leave it alone on a new deployment. Ignored when redis_transit_encryption_enabled = false. See docs/redis-tls.md."
   type        = string
   default     = "required"
 
@@ -2718,7 +2498,7 @@ variable "redis_transit_encryption_mode" {
 }
 
 variable "redis_apply_immediately" {
-  description = "Apply ElastiCache modifications as soon as the apply runs, rather than deferring them to the next maintenance window. Applies to both Redis topologies the module can manage: the default single-node aws_elasticache_cluster and the replication group. Defaults to false, matching the AWS default and leaving every existing deployment's behaviour unchanged. Set true when changing redis_transit_encryption_mode: AWS rejects any transit-encryption modification outright without it, with `InvalidParameterValue: Transit encryption modification should be called with applied immediately option.`, so the migration cannot proceed while this is false. Also set it true for the apply that carries a redis_node_type resize, then verify the live class with aws elasticache describe-cache-clusters (CacheNodeType, and PendingModifiedValues empty) rather than trusting the apply output: without it the resize reports \"Apply complete\" while AWS queues the class change in PendingModifiedValues for the next maintenance window, and the only symptom is that every following terraform plan wants to make the same node_type change again until the window passes. The immediate path is not quick either and the duration depends on the node types involved: one forced resize measured 41 minutes, a cache.t3.medium to cache.t3.small change on a single-node cluster measured 11 minutes, so plan the window. On the single-node topology the node is replaced, which takes Redis away for roughly two minutes; measured live, n8n's mains and webhook processors went unready for that span and reconnected without a restart. Turning it on makes other modifications immediate too, which for a replication group can mean a node reboot outside the window you picked, so prefer scoping it to the applies that need it rather than leaving it on."
+  description = "Applies ElastiCache changes during the apply instead of in the next maintenance window. Defaults to false. Set to true for an apply that changes redis_transit_encryption_mode (AWS rejects it otherwise) or redis_node_type (otherwise the resize waits for the window and every plan repeats it). A resize can take 10 to 40 minutes, and on a single node Redis is unavailable for about two minutes. Unset it afterwards, so other changes wait for the window."
   type        = bool
   default     = false
 
@@ -2731,7 +2511,7 @@ variable "redis_apply_immediately" {
 }
 
 variable "create_elasticache" {
-  description = "When true (the default), the module creates and manages the ElastiCache Redis that the Bull queue and multi-main leader election run on. Set to false to point n8n at a customer-managed Redis. redis_host must then be supplied, and the module creates no ElastiCache cluster, replication group, subnet group, or security group. Mirrors create_database, and is the hook the cross-region HA/DR design uses to share one replication-capable Redis between regions. Kept as a static boolean rather than `redis_host == null` because count expressions cannot depend on values computed at apply time. AUTH and TLS are both supported on this path too: see redis_auth_token, redis_auth_token_secret_ref, and redis_transit_encryption_enabled."
+  description = "When true (the default), the module creates the ElastiCache Redis that n8n's queue and leader election use. Set to false to use your own Redis and supply redis_host; the module then creates no ElastiCache resources or security group. AUTH and TLS are available through redis_auth_token, redis_auth_token_secret_ref and redis_transit_encryption_enabled. See docs/redis.md."
   type        = bool
   default     = true
 
@@ -2742,7 +2522,7 @@ variable "create_elasticache" {
 }
 
 variable "redis_host" {
-  description = "Customer-managed Redis host. Required when create_elasticache = false. Ignored otherwise. Must be reachable from the EKS node subnets on redis_port; the module creates no security group on this path, so the rules that let the nodes in are the caller's to write. AUTH (redis_auth_token / redis_auth_token_secret_ref) and TLS (redis_transit_encryption_enabled) are both optional on this path, matching what the endpoint actually requires: leave both unset if it accepts unauthenticated, non-TLS connections. For a replication group the caller manages, use its primary endpoint rather than a node address, so the name follows the primary across a failover."
+  description = "Host of your own Redis. Required when create_elasticache = false and ignored otherwise. It must be reachable from the EKS node subnets on redis_port; you write the security group rules. For a replication group, use its primary endpoint so the name follows a failover. See docs/redis.md."
   type        = string
   default     = null
 
@@ -2803,14 +2583,14 @@ variable "redis_port" {
 }
 
 variable "redis_auth_token" {
-  description = "AUTH token for an external Redis supplied via redis_host (create_elasticache = false). Optional even then: leave null if that Redis accepts unauthenticated connections, or supply the token instead through redis_auth_token_secret_ref. Ignored when create_elasticache = true: the module generates and manages its own token on the ElastiCache it provisions (see redis_transit_encryption_enabled), and cannot put a caller-supplied credential on infrastructure it owns and rotates on its own schedule. Wired to n8n and KEDA the same way the module-generated token is: as a Kubernetes Secret referenced by name (QUEUE_BULL_REDIS_PASSWORD), never inlined into the Helm release values or the KEDA ScaledObject manifest."
+  description = "AUTH token for your own Redis at redis_host (create_elasticache = false). Leave null if that Redis needs no authentication, or use redis_auth_token_secret_ref instead. Ignored when create_elasticache = true, where the module generates its own token. Stored in a Kubernetes Secret, not in the Helm values."
   type        = string
   sensitive   = true
   default     = null
 }
 
 variable "redis_auth_token_secret_ref" {
-  description = "Existing Kubernetes Secret carrying the external Redis AUTH token, instead of supplying the value through redis_auth_token. name is the Secret's name in var.namespace; key defaults to \"password\", matching the chart's redis.passwordSecret.key default. External-Redis path only (create_elasticache = false): aws_elasticache_replication_group.n8n's auth_token (redis.tf:190) needs the token's actual value to provision module-managed ElastiCache, and a Kubernetes Secret name cannot supply that, so setting this while create_elasticache = true is rejected at plan time. On the external path this is optional exactly as redis_auth_token is: leave both null if that Redis accepts unauthenticated connections. Points the chart's redis.passwordSecret, and KEDA's queue-depth trigger metadata, at your Secret instead of a module-managed one. Unlike a module-generated token, the module never reads the value inside your Secret, so it cannot roll main/worker/webhook pods when that value changes the way it does for redis_pod_annotations on the module-managed path; rolling pods after you rotate the Secret's contents is your responsibility. Setting this alongside redis_auth_token is rejected at plan time. The module does not verify that the named Secret exists or carries this key."
+  description = "Existing Kubernetes Secret in var.namespace that holds the AUTH token for your own Redis, used instead of redis_auth_token. key defaults to \"password\". Only valid with create_elasticache = false, and mutually exclusive with redis_auth_token. The module does not read or check the Secret, so restart the n8n pods yourself after you rotate the token."
   type = object({
     name = string
     key  = optional(string)
@@ -2829,7 +2609,7 @@ variable "redis_auth_token_secret_ref" {
 }
 
 variable "redis_username" {
-  description = "ACL username for an external Redis supplied via redis_host (create_elasticache = false). Leave null (the default) and both n8n and KEDA authenticate as Redis's default user, which is what an ElastiCache AUTH token and most self-hosted setups use. Set it when the endpoint authenticates against a named Redis 6+ ACL user, in which case redis_auth_token carries that user's password. Reaches n8n as QUEUE_BULL_REDIS_USERNAME (n8n's own config marks it \"Redis 6.0 or higher required\") and reaches the KEDA worker triggers as the redis scaler's username metadata field, so queue-depth autoscaling authenticates as the same user n8n does. Ignored when create_elasticache = true, and not merely warned about: ElastiCache AUTH has no username concept, its token authenticates as the default user, and sending a username on that path would break a connection that otherwise works. A username is not treated as a secret the way redis_auth_token is: it is a plain value in the Helm release and in the ScaledObject manifest, which is also what lets KEDA read it without resolving anything. The ACL user must be able to run the commands BullMQ uses against the bull:* keyspace, and must be able to run LLEN on bull:jobs:wait and bull:jobs:active for autoscaling to work; an ACL that authenticates but cannot read those keys leaves the worker count frozen. Diagnose that from the ScaledObject's READY condition and the KEDA operator log rather than from the HPA's TARGETS column, which reads <unknown> for a KEDA-backed worker HPA whether or not the scaler is healthy."
+  description = "ACL username for your own Redis at redis_host (create_elasticache = false). Null (the default) authenticates as Redis's default user. Set it for a named Redis 6+ ACL user, with that user's password in redis_auth_token. The user must be able to run the BullMQ commands on the queue keys, including LLEN on the jobs:wait and jobs:active lists, or worker autoscaling stops. Ignored when create_elasticache = true. Not treated as a secret."
   type        = string
   default     = null
 
@@ -2854,7 +2634,7 @@ variable "redis_username" {
 }
 
 variable "redis_key_prefix" {
-  description = "Prefix for every Redis key this n8n deployment uses: both n8n's own key prefix (N8N_REDIS_KEY_PREFIX, n8n's default is \"n8n\") and the Bull queue's own key prefix (QUEUE_BULL_PREFIX, n8n's default is \"bull\"), which this module sets to the same value so a single input keeps both in sync. Leave null (the default) to keep n8n's own defaults on both -- exactly today's behavior. Set this to a value unique per deployment whenever two or more n8n deployments (from this module or otherwise) point at the SAME external Redis (create_elasticache = false with redis_host shared across deployments), which the module cannot itself detect or prevent: without distinct prefixes, n8n's scaling-mode pub/sub command channel (\"<prefix>:n8n.commands\") is not scoped per deployment, and one deployment's workflow-activation broadcast is received by every other deployment sharing that Redis, each of which looks the workflow up in its own database, fails, and publishes an error back onto the same shared channel -- confirmed live, not theoretical. Each module-managed ElastiCache instance (create_elasticache = true, the default) is already dedicated to one deployment, so this has no effect worth setting there. Also updates the KEDA worker ScaledObject's listName metadata (scaling.tf) to \"<prefix>:jobs:wait\" / \"<prefix>:jobs:active\": leaving those at the literal \"bull:jobs:*\" while Bull itself writes under a different prefix would leave KEDA reading an empty list and queue-depth autoscaling permanently frozen at zero."
+  description = "Prefix for every Redis key this deployment uses. It sets both N8N_REDIS_KEY_PREFIX and QUEUE_BULL_PREFIX, and the KEDA triggers follow it. Null (the default) keeps n8n's defaults (\"n8n\" and \"bull\"). Set a unique value per deployment when two or more n8n deployments share one Redis, or they receive each other's commands. See docs/redis.md."
   type        = string
   default     = null
 
@@ -2885,7 +2665,7 @@ variable "create_s3_bucket" {
 }
 
 variable "existing_s3_bucket_name" {
-  description = "Name of an existing S3 bucket for n8n to use. Required when create_s3_bucket = false. Ignored otherwise (the module creates its own bucket, named n8n-<cluster_name>-<account_suffix>). The module attaches its IAM policy and Pod Identity role to this bucket's ARN so the n8n service account can read and write it, but creates no public-access block and no server-side encryption configuration on it: how a bucket you own is secured is your decision, not the module's. One thing you do have to tell the module, though, is s3_kms_key_arn, if this bucket is SSE-KMS encrypted with a Customer Managed Key. The pod role needs key permissions to read and write such a bucket at all, and the module cannot see the bucket's encryption configuration to infer them."
+  description = "Name of an existing S3 bucket for n8n to use. Required when create_s3_bucket = false and ignored otherwise. The module grants the n8n pod role access to the bucket but does not manage its public-access block or encryption. If the bucket uses SSE-KMS with your own key, also set s3_kms_key_arn."
   type        = string
   default     = null
 
@@ -2901,14 +2681,14 @@ variable "existing_s3_bucket_name" {
 }
 
 variable "s3_kms_encryption_enabled" {
-  description = "When true (the default), set the S3 bucket's default encryption to SSE-KMS with a KMS key: a module-created Customer Managed KMS Key (aws_kms_key.s3) unless s3_kms_key_arn supplies an existing one, and grant the n8n pod role kms:Decrypt / kms:GenerateDataKey / kms:DescribeKey on it. Clears Checkov finding CKV_AWS_145. This selects which key encrypts objects, not whether they are encrypted: S3 encrypts every object regardless, and setting this to false leaves new objects on SSE-S3 with S3-managed keys. S3 Bucket Keys are enabled alongside it so KMS is called per bucket rather than per object. Ignored when create_s3_bucket = false: the module creates no bucket to set a default encryption configuration on, though s3_kms_key_arn still matters there for the IAM grant. The setting applies only to objects written afterwards: existing objects keep their original encryption. Do not change true to false while any retained object uses the module-created CMK. Terraform immediately schedules that key for deletion, making those objects unreadable while the key is PendingDeletion and permanently unrecoverable after the 7-day window. See README → KMS key after terraform destroy for recovery."
+  description = "When true (the default), the module-created bucket uses SSE-KMS with a module-created KMS key, or with your own through s3_kms_key_arn. With false, new objects use SSE-S3. The setting applies only to objects written afterwards. Do not change true to false while objects still use the module-created key: Terraform schedules the key for deletion and those objects become unreadable, permanently after 7 days. Ignored when create_s3_bucket = false. See docs/destroy-cleanup.md."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "create_s3_kms_key" {
-  description = "When true (the default), the module creates and manages its own Customer Managed KMS Key for the S3 bucket it creates. Set to false to encrypt that bucket with a key you already own, which s3_kms_key_arn must then supply. A static boolean rather than inferring the same thing from s3_kms_key_arn being null, for the reason docs/customer-managed-infrastructure.md gives: aws_kms_key.s3 is gated on this, and a count cannot depend on a value Terraform only learns during apply. Ignored when s3_kms_encryption_enabled = false (the bucket uses SSE-S3 and no CMK exists) or create_s3_bucket = false (there is no module-managed bucket to encrypt, though s3_kms_key_arn still matters on that path: it is what grants the n8n pod role kms:Decrypt on your bucket's key)."
+  description = "When true (the default), the module creates the KMS key for the S3 bucket it creates. Set to false to use a key you own, and supply it in s3_kms_key_arn. Ignored when s3_kms_encryption_enabled = false or create_s3_bucket = false."
   type        = bool
   default     = true
   nullable    = false
@@ -2925,7 +2705,7 @@ variable "create_s3_kms_key" {
 }
 
 variable "s3_kms_key_arn" {
-  description = "ARN of an existing Customer Managed KMS Key to use for S3 bucket encryption, instead of the module provisioning its own CMK (aws_kms_key.s3). Does two things, and which of them apply depends on create_s3_bucket and s3_kms_encryption_enabled. When create_s3_bucket = true and s3_kms_encryption_enabled = true (both defaults), the module encrypts the bucket it creates with this key instead of creating its own CMK, but only alongside create_s3_kms_key = false, which is the input that actually stops the module minting one; supplying the ARN alone changes nothing there and raises the s3_kms_key_arn_requires_create_s3_kms_key_false check. Set both when a central security team owns all KMS keys and Terraform modules are not permitted to create new ones. Because the module gates on the boolean and never on this value, the ARN itself may be computed, e.g. a KMS key created in the same configuration. On both the module-managed and the caller-supplied bucket path it also grants the n8n Pod Identity role kms:Decrypt, kms:GenerateDataKey and kms:DescribeKey on the key, which SSE-KMS requires of the requesting principal: without it every binary-data read and write returns AccessDenied even though the bucket policy and IAM policy both look correct. So set this whenever the bucket n8n uses is SSE-KMS encrypted, including a bucket you supplied yourself via existing_s3_bucket_name. Leave null (the default) and the module-managed bucket is encrypted with a module-created CMK (s3_kms_encryption_enabled = true) or SSE-S3 (s3_kms_encryption_enabled = false); a caller-supplied bucket with no override is assumed to need no key permissions of its own. The create_s3_kms_key toggle is irrelevant on the create_s3_bucket = false path: there is no module-managed bucket to encrypt, and this ARN is read for the IAM grant either way. Must be a KMS key ARN, not an alias ARN: an IAM policy Resource element does not accept an alias, so a grant written against one would silently match nothing."
+  description = "ARN of an existing KMS key for the S3 bucket. Must be a key ARN, not an alias ARN. With create_s3_kms_key = false, the module-created bucket is encrypted with it. In every case, including your own bucket (create_s3_bucket = false), the module grants the n8n pod role kms:Decrypt, kms:GenerateDataKey and kms:DescribeKey on it. Set it whenever the bucket n8n uses is SSE-KMS encrypted with your key, or S3 reads and writes fail with AccessDenied."
   type        = string
   default     = null
 
@@ -2946,7 +2726,7 @@ variable "s3_force_destroy" {
 # ── HPA: main pods ────────────────────────────────────────────────────────────
 
 variable "n8n_main_hpa_min_replicas" {
-  description = "Minimum replicas for n8n main pods. HPA will not scale below this. Also becomes the deployment's own replica count: the Helm chart renders spec.replicas unconditionally, so leaving it below the autoscaler floor would make every helm upgrade scale down and then wait for the autoscaler to climb back. At 2 or more, multi-main is enabled and requires feat:multipleMainInstances; the chart then also renders the main PodDisruptionBudget, which protects one available main during voluntary eviction. Set to 1 for Business-compatible single-main queue mode: multi-main is disabled, the HPA maximum is clamped to 1 regardless of n8n_main_hpa_max_replicas, upgrades use Recreate, and the chart renders no PodDisruptionBudget at all for the single main (chart 2.0's pdb.yaml only renders one when a second main pod can exist), so a voluntary eviction (node maintenance, for example) is unobstructed and causes downtime. The editor, REST API, and scheduled triggers are unavailable while the only main is stopped. Recreate prevents upgrade overlap, not overlap following manual pod deletion or node failure. See docs/upgrading-n8n.md."
+  description = "Minimum replicas for the n8n main pods. At 2 or more, multi-main is on and needs an Enterprise license with feat:multipleMainInstances. Set to 1 for a single main, which works with a Business license: the main HPA maximum becomes 1, upgrades use Recreate, and the editor, REST API and scheduled triggers are unavailable whenever the only main is stopped. See docs/license.md and docs/upgrading-n8n.md."
   type        = number
   default     = 2
   nullable    = false
@@ -2963,7 +2743,7 @@ variable "n8n_main_hpa_min_replicas" {
 }
 
 variable "n8n_main_hpa_max_replicas" {
-  description = "Maximum replicas for n8n main pods in multi-main mode. When n8n_main_hpa_min_replicas = 1, the effective maximum is always 1, even if this input is explicitly higher. Otherwise HPA will not scale above this. The default of 6 is sized to the default node group (node_max × node_instance_type): at the default CPU requests, 6 main pods, the worker ceiling including enabled task runners, and the webhook ceiling all fit in what 6 t3.xlarge nodes can schedule. Raise this together with node_max or node_instance_type. An HPA ceiling the node group cannot hold leaves pods Pending with \"Insufficient cpu\" once the Cluster Autoscaler reaches node_max, which also slows rollouts. The module warns at plan time when the three groups are out of step; see README.md → \"Sizing autoscaling against node capacity\"."
+  description = "Maximum replicas for the n8n main pods. Always 1 when n8n_main_hpa_min_replicas = 1. The default of 6 fits the default node group together with the worker and webhook maximums. Raise it together with node_max or node_instance_type, or pods stay Pending with \"Insufficient cpu\". The plan warns when the maximums exceed node capacity."
   type        = number
   default     = 6
   nullable    = false
@@ -2988,7 +2768,7 @@ variable "n8n_main_hpa_cpu_threshold" {
 # ── HPA: webhook processor pods ───────────────────────────────────────────────
 
 variable "n8n_webhook_hpa_enabled" {
-  description = "When true (the default), the module creates kubernetes_horizontal_pod_autoscaler_v2.n8n_webhook, a CPU-based HPA for the webhook processor deployment. The n8n Helm chart skips creating its own webhook HPA whenever keda.enabled is true, which this module always sets, so this module-managed HPA is otherwise the only thing that scales webhook processors at all. Set to false to bring your own autoscaling policy (e.g. a VPA, a custom-metrics HPA, or one managed outside Terraform) for the n8n-webhook-processor Deployment instead. With this false and nothing else targeting that Deployment, it stays fixed at n8n_webhook_hpa_min_replicas: the chart renders webhookProcessor.replicaCount from that same variable unconditionally, so disabling this HPA does not leave the deployment without a replica count, only without anything that changes it."
+  description = "When true (the default), the module creates a CPU-based HPA for the webhook processors. Nothing else scales them. Set to false to use your own autoscaling for the n8n-webhook-processor Deployment; without one it stays at n8n_webhook_hpa_min_replicas."
   type        = bool
   default     = true
   nullable    = false
@@ -3012,7 +2792,7 @@ variable "n8n_webhook_hpa_min_replicas" {
 }
 
 variable "n8n_webhook_hpa_max_replicas" {
-  description = "Maximum replicas for n8n webhook processor pods. HPA will not scale above this. The default of 4 keeps the default main (6), worker (10), and webhook ceilings, at the default db_postgresdb_pool_size, within the measured connection budget of db.t3.small (the default db_instance_class): see check.db_postgresdb_pool_size_fits_known_max_connections (database.tf) and db_postgresdb_pool_size. It still fits the default node group (node_max × node_instance_type) alongside the main and worker ceilings. Webhook processors are the cheapest pod family to scale (no task runner sidecar, 300m by default), so this is usually the first ceiling to raise once node_max goes up; raising it past 4 means checking both node capacity (the autoscaling_maxima_fit_node_group_capacity check) and the database connection budget (the pool-size check above). See n8n_main_hpa_max_replicas and README.md → \"Sizing autoscaling against node capacity\"."
+  description = "Maximum replicas for the webhook processor pods. The default of 4 fits the default node group and the connection limit of the default db_instance_class together with the main and worker maximums. When you raise it, check node capacity (node_max, node_instance_type) and database connections (db_postgresdb_pool_size, db_instance_class). The plan warns about both."
   type        = number
   default     = 4
   nullable    = false
@@ -3035,7 +2815,7 @@ variable "n8n_webhook_hpa_cpu_threshold" {
 }
 
 variable "n8n_webhook_hpa_scale_up_stabilization_window_seconds" {
-  description = "Seconds the webhook processor HPA looks back before scaling up, via the HPA's behavior.scaleUp.stabilizationWindowSeconds. Kubernetes' own default is 0 (scale up immediately), which this module preserves by default. A short CPU spike right after a pod boots (e.g. from N8N_REINSTALL_MISSING_PACKAGES=true reinstalling community packages, see n8n_reinstall_missing_packages) can read as sustained high utilization and trigger a scale-up that a slightly longer window would absorb. Raise this (e.g. to 300) to require CPU to stay above threshold for that long before adding pods. Must be between 0 and 3600, the range the Kubernetes API enforces."
+  description = "Seconds the webhook processor HPA waits for CPU to stay above its target before scaling up (0 to 3600). The default, 0, scales up immediately. Raise it (for example to 300) if a short CPU spike at pod start, such as from n8n_reinstall_missing_packages, causes unneeded scale-ups."
   type        = number
   default     = 0
 
@@ -3048,13 +2828,13 @@ variable "n8n_webhook_hpa_scale_up_stabilization_window_seconds" {
 # ── Observability ─────────────────────────────────────────────────────────────
 
 variable "n8n_metrics_enabled" {
-  description = "Enable n8n's built-in Prometheus metrics endpoint. When true, the module sets N8N_METRICS=true in the n8n Helm release's env.shared, which reaches every n8n container (main, worker, webhook processor). n8n exposes /metrics on its existing HTTP port (5678) — the same port and service the chart already publishes for the UI/API. The n8n Helm chart at the currently pinned version (see n8n_chart_version) exposes no top-level metrics / serviceMonitor block of its own, so this toggle is intentionally env-var-only. Scrape configuration (Prometheus scrape annotations or a ServiceMonitor CR) is left to the caller's monitoring stack — in practice the main pod's Service is the meaningful scrape target. Defaults to false; when false the env var is omitted entirely so n8n's own defaults apply. Note that this endpoint does NOT give you a usable Bull queue depth in the multi-main topology this module deploys; see redis_exporter_enabled for that signal."
+  description = "Enables n8n's Prometheus metrics endpoint (N8N_METRICS=true) on every n8n pod, at /metrics on port 5678. The module adds no scrape configuration; point your own Prometheus at it. For Bull queue depth, use redis_exporter_enabled. See docs/observability.md."
   type        = bool
   default     = false
 }
 
 variable "redis_exporter_enabled" {
-  description = "Deploy a redis_exporter (one pod, plus a Service on :9121) pointed at the module's Redis. Off by default. Turn it on when you scrape Prometheus metrics: Bull queue depth is the signal KEDA scales workers on and the first thing worth looking at during an incident, and it is NOT reliably available from n8n's own /metrics in a multi-main topology (which is what this module deploys, and what every tier example uses): the queue gauge reports per-main rather than per-queue, so the figure is misleading rather than absent. Redis is the source of truth and this exporter reads it directly, along with eviction counts, connected clients and engine load. Reuses the module's own Redis endpoint and, when AUTH is active, the same token Secret n8n itself uses (the module-managed one, or your own when redis_auth_token_secret_ref is set), so it cannot drift from the queue n8n is actually running on. Scrape it via the prometheus.io annotations on the pod, or point a ServiceMonitor at the Service. Independent of n8n_metrics_enabled: they expose different things and neither implies the other."
+  description = "Deploys a redis_exporter pod and a Service on port 9121, pointed at the module's Redis with the same credentials n8n uses. Turn it on when you scrape Prometheus metrics and want Bull queue depth, which n8n's own /metrics does not report reliably with more than one main. Scrape it through the prometheus.io pod annotations or a ServiceMonitor. Independent of n8n_metrics_enabled. See docs/observability.md."
   type        = bool
   default     = false
 
@@ -3065,7 +2845,7 @@ variable "redis_exporter_enabled" {
 }
 
 variable "redis_exporter_image" {
-  description = "Image for the optional redis_exporter. Only used when redis_exporter_enabled = true. Defaults to the upstream image pinned by tag and digest: the tag is for readability and the @sha256 digest (of the multi-arch index, so it resolves on both x86_64 and Graviton nodes) is the immutable contract, which is also what lets Kubernetes' default IfNotPresent pull policy stay safe. Override it to pull from a private mirror; keep a digest if your registry policy requires one, and refresh tag and digest together when bumping. Two things to preserve if you do override it. The image must carry a CA bundle (/etc/ssl/certs) or every TLS connection fails: the upstream image copies one in, which is what lets certificate verification stay on against ElastiCache, whose certificates are signed by the Amazon Root CA. And the module pins the container UID to 59000, matching the upstream image's own USER. Note that a pinned run_as_user WINS over whatever USER an image declares, so a custom image runs as 59000 regardless of its own default and must work as that UID: it cannot rely on files owned by another user, and run_as_non_root will not catch an image that would otherwise have run as root. On TLS: when redis_transit_encryption_enabled is set the exporter is pointed at rediss:// with verification left on, which is correct for a module-managed Redis because local.redis_host is the replication group's own AWS endpoint and the certificate covers that name. The exception is an external Redis (create_elasticache = false) reached through a friendly CNAME: the certificate names the target rather than the alias, so verification fails and the endpoint needs REDIS_EXPORTER_TLS_SERVER_NAME set to the real hostname. That is not exposed as an input yet; open an issue if you need it, and do not reach for REDIS_EXPORTER_SKIP_TLS_VERIFICATION instead."
+  description = "Image for the redis_exporter, used when redis_exporter_enabled = true. Defaults to the upstream image pinned by tag and digest. Override it to pull from a private mirror. The image must include a CA bundle in /etc/ssl/certs and must work as UID 59000, which the module sets. With an external Redis reached through a CNAME, the exporter's TLS verification fails, because the module does not set the TLS server name."
   type        = string
   default     = "oliver006/redis_exporter:v1.90.0@sha256:a129504e65b87c54f79bc92f1afc403475e8ff646a3d7512de469904ceddf986"
   nullable    = false
@@ -3097,13 +2877,13 @@ variable "n8n_personalization_enabled" {
 # ── Community packages ────────────────────────────────────────────────────────
 
 variable "n8n_reinstall_missing_packages" {
-  description = "Reinstall community packages that are recorded in the database but missing from a pod's local filesystem at startup. Maps to N8N_REINSTALL_MISSING_PACKAGES. n8n stores installed community packages on the pod's filesystem, which is ephemeral in EKS, so a rescheduled or newly scaled-up worker comes up without them and nodes installed via the UI fail to load on that pod. Enabling this makes every pod (main, worker, and webhook-processor) reinstall the recorded packages on boot, which is what lets community nodes work reliably in queue mode. n8n defaults this to false; when false the env var is omitted entirely so n8n's own default applies. When true, size the webhook processor above this module's defaults: every pod runs npm installs at boot and n8n rebroadcasts installs to all pods via pubsub, so a rolling restart makes every webhook pod install repeatedly at once. Against low CPU/memory this causes CPU-based HPA thrash and OOMKilled crash loops; see n8n_webhook_cpu_request, n8n_webhook_memory_limit, and docs/troubleshooting.md."
+  description = "Reinstalls community packages recorded in the database but missing from a pod's filesystem at startup (N8N_REINSTALL_MISSING_PACKAGES). Needed for community nodes installed through the UI to work on every pod. Every pod then runs npm installs at boot, so raise the webhook processor CPU and memory above the defaults, or expect HPA thrash and OOM kills during rolling restarts. A custom image avoids this. See docs/custom-images.md and docs/troubleshooting.md."
   type        = bool
   default     = false
 }
 
 variable "n8n_community_packages_registry" {
-  description = "npm registry community packages are installed from (e.g. <https://npm.internal.example.com>). Maps to N8N_COMMUNITY_PACKAGES_REGISTRY, which n8n gates behind a specific licensed feature rather than a license key alone: any value other than <https://registry.npmjs.org> makes installs throw FeatureNotLicensedError unless the instance is entitled to COMMUNITY_NODES_CUSTOM_REGISTRY (`getNpmRegistry` in community-packages.service.ts). Confirm that entitlement before setting this, since an unentitled instance breaks community-package installs instead of falling back to the public registry. Point this at a private mirror to install community nodes from an internal registry instead of the public npm one, e.g. when egress to registry.npmjs.org is blocked or packages are vendored. n8n defaults to <https://registry.npmjs.org>; when this is null (the default) the env var is omitted entirely so n8n's own default applies. A mirror that requires authentication also needs N8N_COMMUNITY_PACKAGES_AUTH_TOKEN, which this module does not manage; pass it via n8n_extra_env, keeping in mind that n8n_extra_env values are stored in plaintext in the Helm release and Terraform state. Baking packages into a custom image via n8n_image_repository avoids registry access at pod start entirely."
+  description = "npm registry that community packages are installed from (N8N_COMMUNITY_PACKAGES_REGISTRY). Null (the default) uses https://registry.npmjs.org. Any other value needs a license with the custom registry feature, or installs fail. For a registry that needs authentication, pass N8N_COMMUNITY_PACKAGES_AUTH_TOKEN through n8n_extra_env, which stores it in plain text in Terraform state."
   type        = string
   default     = null
 
@@ -3117,7 +2897,7 @@ variable "n8n_community_packages_registry" {
 }
 
 variable "n8n_custom_extensions_path" {
-  description = "Absolute path inside the n8n container that n8n scans for custom nodes at startup (e.g. \"/opt/n8n-nodes\"). Maps to N8N_CUSTOM_EXTENSIONS, and is set on every pod type (main, worker, webhook processor). This is the supported way to ship nodes baked into a custom image: since n8n 1.0 the loader no longer picks up nodes from the image's global node_modules, so a plain npm install into the image is never seen (n8n v10 migration guide, and packages/cli/src/load-nodes-and-credentials.ts). Something has to put files at this path, so either set n8n_image_repository to an image that baked them in, or mount a volume that carries them with n8n_extra_volumes and n8n_extra_volume_mounts; a path with neither behind it warns at plan time. The path must be outside /home/node/.n8n, which the chart mounts over on main pods (see the validation below). Two caveats that no Terraform input can fix. First, nodes loaded this way are registered under the package name CUSTOM, so a node whose type was n8n-nodes-example.myNode when installed from npm becomes CUSTOM.myNode, and existing workflows referencing the npm-qualified type will not resolve. Second, only one directory is exposed even though n8n accepts a semicolon-separated list, because every custom directory is registered under the same CUSTOM key and each one overwrites the last, so all but the final directory are silently dropped. Leave null (the default) to omit the env var entirely."
+  description = "Absolute path in the n8n container that n8n scans for custom nodes at startup (N8N_CUSTOM_EXTENSIONS), for example \"/opt/n8n-nodes\". Put the nodes there with a custom image (n8n_image_repository) or a volume (n8n_extra_volumes and n8n_extra_volume_mounts). The path must be outside /home/node/.n8n. Nodes loaded this way are registered under the package name CUSTOM, so workflows that reference the npm package's node type do not resolve. See docs/custom-images.md."
   type        = string
   default     = null
 
@@ -3160,7 +2940,7 @@ variable "n8n_custom_extensions_path" {
 }
 
 variable "n8n_extra_volumes" {
-  description = "Volumes to add to the main, worker and webhook-processor pods, mapped to the chart's extraVolumes. Each entry needs a name and exactly one source: config_map, secret, or persistent_volume_claim. Those three are the sources that can carry files into a pod on their own, which is the point of the input: paired with n8n_extra_volume_mounts and n8n_custom_extensions_path, they load community nodes from a ConfigMap or a shared ReadWriteMany claim instead of from a custom image, which is the alternative to rebuilding an image for every package change. Other uses fit too, a CA bundle from a secret being the common one. default_mode is an octal string (\"0644\"), not a number, because Terraform reads a leading zero as decimal and would silently apply the wrong permissions. Volume sources beyond those three (csi, nfs, projected) are not exposed. Names must be unique, and \"data\" and \"task-runner-config\" are reserved by the chart."
+  description = "Volumes to add to the main, worker and webhook processor pods. Each entry needs a unique name and exactly one source: config_map, secret or persistent_volume_claim. default_mode is an octal string such as \"0644\". The names \"data\" and \"task-runner-config\" are reserved. Mount them with n8n_extra_volume_mounts. See docs/custom-images.md."
   type = list(object({
     name = string
     config_map = optional(object({
@@ -3228,7 +3008,7 @@ variable "n8n_extra_volumes" {
 }
 
 variable "n8n_extra_volume_mounts" {
-  description = "Where the n8n container mounts the volumes declared in n8n_extra_volumes, mapped to the chart's extraVolumeMounts. Applies to the main, worker and webhook-processor pods alike, and to the n8n container only, not the task runner sidecar. Every name here must match a name in n8n_extra_volumes, which is checked at plan time rather than left to fail at pod start. read_only defaults to true, so a mount that has to be written needs to say so. Use this with n8n_custom_extensions_path to load community nodes from a volume rather than from a custom image; when a mount covers that path, the module stops warning that the path has nothing behind it."
+  description = "Where the n8n container mounts the volumes in n8n_extra_volumes, on the main, worker and webhook processor pods. The task runner sidecar does not get them. Every name must match a volume in n8n_extra_volumes. read_only defaults to true. See docs/custom-images.md."
   type = list(object({
     name       = string
     mount_path = string
@@ -3300,7 +3080,7 @@ variable "n8n_community_packages_prevent_loading" {
 # now, like the other three, so callers who need longer Code node tasks set it.
 
 variable "n8n_task_runner_timeout" {
-  description = "Seconds a Code node task may run in a task runner before n8n aborts it. Maps to N8N_RUNNERS_TASK_TIMEOUT, set in both env.shared (every n8n container) and env.taskRunner (the runner sidecar), because n8n and the runner each apply the limit. Not to be confused with n8n_task_runner_request_timeout, which is how long n8n waits for a runner to *accept* a task rather than how long the task may then run. Defaults to null, which omits the variable so n8n's own default applies: 60 seconds on n8n 3.x. Earlier module versions pinned 300, n8n 2.x's default for JavaScript tasks; set 300 to keep that, or raise it for genuinely long-running tasks."
+  description = "Seconds a Code node task may run in a task runner before n8n aborts it (N8N_RUNNERS_TASK_TIMEOUT). Null (the default) uses n8n's default: 60 seconds on n8n 3.x. Raise it for long-running tasks. n8n_task_runner_request_timeout is different: it is how long n8n waits for a runner to accept a task."
   type        = number
   default     = null
 
@@ -3311,7 +3091,7 @@ variable "n8n_task_runner_timeout" {
 }
 
 variable "n8n_unverified_packages_enabled" {
-  description = "Allow installing community packages that n8n has not verified. Maps to N8N_UNVERIFIED_PACKAGES_ENABLED. Null (the default) omits the env var so n8n's own default applies: true in n8n 2.x, false from n8n 3.0, where n8n also stops loading unverified packages that are already installed. Set this to true to keep installing and loading unverified packages on n8n 3.x. The module does not pin it, because unlike the task timeout this is n8n tightening a security default, and freezing the permissive value on every deployment's behalf is not a decision this module should make."
+  description = "Allows installing community packages that n8n has not verified (N8N_UNVERIFIED_PACKAGES_ENABLED). Null (the default) uses n8n's default, which is false from n8n 3.0; n8n 3.x also stops loading unverified packages that are already installed. Set to true to keep installing and loading them."
   type        = bool
   default     = null
 }
@@ -3378,14 +3158,14 @@ variable "n8n_otel_exporter_otlp_endpoint" {
 }
 
 variable "n8n_otel_exporter_otlp_headers" {
-  description = "Comma-separated list of key=value pairs sent as HTTP headers with each OTLP request (e.g. `authorization=Bearer <token>,x-tenant=acme`). Use this for collector authentication or multi-tenant routing. Maps to N8N_OTEL_EXPORTER_OTLP_HEADERS. Leave null to send no extra headers. Marked sensitive so the value is redacted from CLI and plan output, but it is still a literal value: it is persisted in plaintext in Terraform state, in the Helm release, and, because chart 2.0 renders literal env.shared values into ConfigMap data loaded with envFrom, in the n8n env ConfigMaps, readable by anyone who can read ConfigMaps in the n8n namespace. For collector credentials, prefer n8n_otel_exporter_otlp_headers_secret_ref, which keeps the value out of Terraform and out of the ConfigMaps. Mutually exclusive with n8n_otel_exporter_otlp_headers_secret_ref. Ignored when n8n_otel_enabled = false."
+  description = "Comma-separated key=value pairs sent as HTTP headers with each OTLP request, for example `authorization=Bearer <token>,x-tenant=acme` (N8N_OTEL_EXPORTER_OTLP_HEADERS). The value is stored in plain text in Terraform state, the Helm release and the n8n ConfigMaps, so for credentials use n8n_otel_exporter_otlp_headers_secret_ref instead. The two are mutually exclusive. Ignored when n8n_otel_enabled = false."
   type        = string
   default     = null
   sensitive   = true
 }
 
 variable "n8n_otel_exporter_otlp_headers_secret_ref" {
-  description = "Existing Kubernetes Secret name and key, in the n8n namespace, holding the OTLP header string (same format as n8n_otel_exporter_otlp_headers, e.g. `authorization=Bearer <token>`). Rendered into env.shared as a secretKeyRef reference for N8N_OTEL_EXPORTER_OTLP_HEADERS, which chart 2.0 places in each n8n container's explicit env list rather than the env ConfigMap. The module only passes the name and key: the value never enters Terraform state or the Helm release. Mutually exclusive with n8n_otel_exporter_otlp_headers. key defaults to \"headers\" when omitted. The module does not verify that the Secret exists or carries the key: a missing key surfaces only as a pod stuck in CreateContainerConfigError. Ignored when n8n_otel_enabled = false."
+  description = "Existing Kubernetes Secret in the n8n namespace that holds the OTLP header string, in the same format as n8n_otel_exporter_otlp_headers. key defaults to \"headers\". The value stays out of Terraform state and the Helm release. Mutually exclusive with n8n_otel_exporter_otlp_headers. The module does not check the Secret: a missing key shows up as a pod in CreateContainerConfigError. Ignored when n8n_otel_enabled = false."
   type = object({
     name = string
     key  = optional(string)
@@ -3480,7 +3260,7 @@ variable "n8n_log_streaming_managed_by_env" {
 }
 
 variable "n8n_log_streaming_destinations" {
-  description = "List of log streaming destination objects, JSON-encoded into N8N_LOG_STREAMING_DESTINATIONS. Each entry must set type to webhook, syslog, or sentry, plus the type-specific fields documented at <https://docs.n8n.io/log-streaming/#configure-using-environment-variables> (common fields: label, enabled, subscribedEvents, anonymizeAuditMessages, circuitBreaker). Typed as any because the three destination shapes differ structurally. Marked sensitive because webhook headers and Sentry DSNs typically carry credentials. The value is still a literal value: it is persisted in plaintext in Terraform state and the Helm release, and chart 2.0 renders it into the n8n env ConfigMaps (loaded with envFrom), readable by anyone who can read ConfigMaps in the n8n namespace. Ignored when n8n_log_streaming_managed_by_env = false."
+  description = "Log streaming destinations, JSON-encoded into N8N_LOG_STREAMING_DESTINATIONS. Each entry sets type to webhook, syslog or sentry, plus the fields n8n documents at https://docs.n8n.io/log-streaming/#configure-using-environment-variables. The value is stored in plain text in Terraform state, the Helm release and the n8n ConfigMaps, credentials included. Ignored when n8n_log_streaming_managed_by_env = false. See docs/observability.md."
   type        = any
   default     = []
   nullable    = false
@@ -3504,7 +3284,7 @@ variable "n8n_log_streaming_destinations" {
 }
 
 variable "n8n_extra_env" {
-  description = "Additional environment variables to inject into all n8n pods (main, worker, and webhook-processor), converted into the Helm chart's env.shared map (chart 2.0's flat NAME: value model; n8n.tf's local.n8n_env_shared merges it in last). Each entry is an object with name and value string attributes. Duplicate names are rejected at plan time -- not last-wins -- so each variable may be set only once; the conversion to a map can never silently drop or collapse an entry. To prevent silently breaking the deployment, an entry is also rejected when its name collides with a connection, identity, storage, license, or topology variable the module manages: any name starting with DB_, QUEUE_, N8N_RUNNERS_, N8N_EXTERNAL_STORAGE_S3_, N8N_MULTI_MAIN_, or AWS_, plus names like N8N_ENCRYPTION_KEY, N8N_LICENSE_ACTIVATION_KEY, N8N_PORT, and EXECUTIONS_MODE. A name the chart itself computes from its own values (N8N_PORT, N8N_EDITOR_BASE_URL, N8N_WEBHOOK_URL, and everything covered by those prefixes) fails the Helm render outright even if this guard somehow missed it (chart 2.0's n8n.validateEnv); this validation just surfaces that at plan time instead, with a message naming the dedicated input to use. Env vars n8n has deprecated and warns about on every start (N8N_AVAILABLE_BINARY_DATA_MODES, and WEBHOOK_URL from n8n 2.30.0) are rejected too, with their own error; the module sets WEBHOOK_URL itself for an image that may predate n8n 2.30.0. NODE_OPTIONS is additionally reserved only while n8n_node_max_old_space_size_mb is set: it is a whole flag string rather than a single setting, and the chart never computes it itself, so a caller entry would silently replace the module's --max-old-space-size wholesale in this module's own env.shared merge() rather than adding to it -- this guard is the only protection, since there is no chart-side render failure to fall back on for this one. With that input null the module emits no NODE_OPTIONS and callers may set it freely. Use the dedicated module inputs for those. Do not put secret values here, because they render into the Helm release and are stored in plaintext in Terraform state; instead pass a *_FILE companion (e.g. a name ending in _FILE) pointing at a mounted Kubernetes secret, or use n8n credentials. Values render into the chart's env ConfigMaps, loaded with envFrom, so they are readable by anyone who can read ConfigMaps in the namespace, and Kubernetes does not expand $(VAR) references in them: write the full value instead. (Chart 2.0's env maps also accept a value that is a reference object with exactly one of secretKeyRef, configMapKeyRef, fieldRef or resourceFieldRef, but this variable's value attribute is a plain string, so that capability is not reachable through this input.) Example: [{name = \"N8N_DEFAULT_LOCALE\", value = \"de\"}]."
+  description = "Extra environment variables for all n8n pods, as a list of { name, value } objects, for example [{name = \"N8N_DEFAULT_LOCALE\", value = \"de\"}]. Names must be unique. Names the module or chart manages are rejected at plan time, including the DB_, QUEUE_, N8N_RUNNERS_, N8N_EXTERNAL_STORAGE_S3_, N8N_MULTI_MAIN_ and AWS_ prefixes; use the dedicated inputs for those. Do not put secrets here: values are stored in plain text in Terraform state and in ConfigMaps. Kubernetes does not expand $(VAR) references in the values."
   type = list(object({
     name  = string
     value = string
@@ -3540,24 +3320,17 @@ variable "n8n_extra_env" {
 
 variable "n8n_extra_ca_pem" {
   description = <<-EOT
-    PEM-encoded CA certificate(s) the n8n containers trust for outbound TLS in
-    addition to Node's built-in roots. Use it when egress passes through a
-    TLS-inspecting proxy, or n8n calls endpoints signed by a private CA. The
-    module stores the PEM in a module-managed Secret (public certificates only;
-    a private key block is rejected at plan time), mounts it read-only at
-    /etc/n8n-certs/ca-bundle.crt on main, worker and webhook-processor pods and
-    sets NODE_EXTRA_CA_CERTS to that path. Changing the PEM rolls the pods
-    through a checksum annotation, because Node reads the file once at start.
+    PEM-encoded CA certificates the n8n containers trust for outbound TLS,
+    in addition to Node's built-in roots. Use it behind a TLS-inspecting
+    proxy or for endpoints signed by a private CA. Certificates only: a
+    private key is rejected. Changing it rolls the pods.
 
-    Applies to the n8n containers only. The task runner sidecar's JavaScript
-    runner is a separate container and does not inherit it; see
-    docs/tls-proxy.md. Proxy routing itself (HTTP_PROXY, HTTPS_PROXY, NO_PROXY)
-    stays in n8n_extra_env.
+    The module mounts the bundle at /etc/n8n-certs/ca-bundle.crt and sets
+    NODE_EXTRA_CA_CERTS, so you cannot set that variable, the volume name
+    "ca-bundle" or that mount path yourself while this is set.
 
-    While set, n8n_extra_env, n8n_worker_extra_env and n8n_worker_pools[*].extra_env
-    may not set NODE_EXTRA_CA_CERTS, n8n_extra_volumes may not use the volume
-    name "ca-bundle", and n8n_extra_volume_mounts may not use the mount path
-    /etc/n8n-certs/ca-bundle.crt. Null (the default) leaves all three free.
+    The task runner sidecar does not get the bundle. Set HTTP_PROXY,
+    HTTPS_PROXY and NO_PROXY through n8n_extra_env. See docs/tls-proxy.md.
   EOT
   type        = string
   default     = null
@@ -3587,28 +3360,18 @@ variable "n8n_extra_ca_pem" {
 
 variable "n8n_credentials_overwrite_secret_ref" {
   description = <<-EOT
-    Existing Kubernetes Secret containing n8n credential overwrite JSON. The
-    module mounts only the selected key, read-only, at
-    /etc/n8n/credentials-overwrite/<key> on main, worker, and webhook-processor
-    pods and sets CREDENTIALS_OVERWRITE_DATA_FILE to that path. name is the
-    Secret's name in var.namespace; key defaults to
-    "credentials-overwrite.json". The module accepts only this reference and
-    never reads the JSON, so the payload does not enter this module's Helm values
-    or managed resources. If Terraform creates the Secret, its payload can still
-    enter the caller's state.
+    Existing Kubernetes Secret in var.namespace that holds n8n credential
+    overwrite JSON. key defaults to "credentials-overwrite.json". The module
+    mounts the key read-only on every n8n pod and sets
+    CREDENTIALS_OVERWRITE_DATA_FILE. It never reads the JSON.
 
-    n8n reads the file at startup. Updating the caller-managed Secret does not
-    roll pods, and the module cannot add a content checksum without reading the
-    payload into state. After each rotation, manually restart n8n-main,
-    n8n-worker, and n8n-webhook-processor. CREDENTIALS_OVERWRITE_PERSISTENCE is
-    intentionally outside this file-based feature.
+    n8n reads the file at startup. After you change the Secret, restart
+    n8n-main, n8n-worker and n8n-webhook-processor yourself.
 
-    When this input is set, n8n_extra_env may not set
-    CREDENTIALS_OVERWRITE_DATA or CREDENTIALS_OVERWRITE_DATA_FILE,
-    n8n_extra_volumes may not use the reserved name "credentials-overwrite",
-    and n8n_extra_volume_mounts may not use the reserved mount path
-    "/etc/n8n/credentials-overwrite". Null preserves the escape-hatch behavior
-    and rendered Helm values from before this input existed.
+    While this is set, you cannot set CREDENTIALS_OVERWRITE_DATA or
+    CREDENTIALS_OVERWRITE_DATA_FILE in n8n_extra_env, or use the volume name
+    "credentials-overwrite" or the mount path
+    "/etc/n8n/credentials-overwrite". See docs/secrets.md.
   EOT
 
   type = object({
@@ -3719,14 +3482,14 @@ variable "n8n_external_secrets_update_interval" {
 # (s3.tf) for how that boundary is enforced.
 
 variable "n8n_external_secrets_aws_enabled" {
-  description = "Grants the n8n pod's existing Pod Identity role (aws_iam_role.s3) permission to read AWS Secrets Manager, so n8n's own External Secrets feature can use authMethod = autoDetect with no static AWS keys. Default false: no IAM policy, no attachment, no plan diff for an existing deployment. This only prepares the IAM plumbing; connecting the AWS Secrets Manager provider itself is a manual step in the n8n UI (Settings -> External Secrets), and ingested secrets are also governed by n8n_external_secrets_enabled and the feat:externalSecrets licence entitlement."
+  description = "Grants the n8n pod role permission to read the AWS Secrets Manager secrets named in n8n_external_secrets_aws_secret_names, so n8n's External Secrets feature works without static AWS keys. You still connect the AWS Secrets Manager provider in the n8n UI (Settings > External Secrets). Needs n8n_external_secrets_enabled and a license with feat:externalSecrets. See docs/secrets.md."
   type        = bool
   default     = false
   nullable    = false
 }
 
 variable "n8n_external_secrets_aws_secret_names" {
-  description = "Secrets Manager secret names (not ARNs) the pod role above may read via secretsmanager:GetSecretValue, resolved with data.aws_secretsmanager_secret and used to build that policy's Resource list. Required, non-empty, when n8n_external_secrets_aws_enabled = true: since n8n's AWS provider enumerates every secret it can see with no server-side filter, an empty or wildcard allow-list would be a silent full-account grant rather than a convenience default. Wildcards (* or ?) are rejected for the same reason: a secret's ARN carries a random six-character suffix Terraform cannot predict, so a caller reaching for a name-?????? pattern to work around that is exactly the case this input exists to prevent. Ignored while n8n_external_secrets_aws_enabled = false."
+  description = "Names (not ARNs) of the Secrets Manager secrets the n8n pod role may read. Required and non-empty when n8n_external_secrets_aws_enabled = true. Wildcards (* and ?) are rejected, so list every secret by name. Ignored when n8n_external_secrets_aws_enabled = false."
   type        = list(string)
   default     = []
   nullable    = false
@@ -3745,7 +3508,7 @@ variable "n8n_external_secrets_aws_secret_names" {
 # ── KEDA: worker pods ─────────────────────────────────────────────────────────
 
 variable "n8n_worker_keda_min_replicas" {
-  description = "Minimum worker replicas. KEDA keeps at least this many workers running even when the queue is empty, including 0 (KEDA scales the worker Deployment to zero natively). The chart's own queueMode.workerReplicaCount is floored at 1 by n8n.tf regardless of this value, so the worker Deployment and its ScaledObject always render; this value only feeds keda.worker.minReplicaCount, KEDA's own floor. Chart >= 1.13.0 leaves the worker Deployment's replica count to the autoscaler once it owns it (the module always sets non-empty keda.worker.triggers), so the workerReplicaCount floor only sets spec.replicas directly on a chart older than 1.13.0. On a chart older than 1.13.0, the floored value is written as spec.replicas on every Helm upgrade, so an upgrade can reset a larger live worker count down to it and KEDA scales back above it only when queue demand requires it."
+  description = "Minimum worker replicas. KEDA keeps at least this many workers running when the queue is empty. 0 lets KEDA scale the workers to zero."
   type        = number
   default     = 1
   nullable    = false
@@ -3785,14 +3548,14 @@ variable "n8n_worker_keda_jobs_per_replica" {
 }
 
 variable "n8n_worker_keda_pause" {
-  description = "Pause KEDA autoscaling of the worker Deployment (sets autoscaling.keda.sh/paused on the worker ScaledObject, chart's keda.worker.pause, n8n-io/n8n-hosting#177). While paused, KEDA stops reconciling and workers hold their current replica count, or n8n_worker_keda_paused_replica_count when that is also set. Use for a maintenance window or to drain the queue ahead of a migration without disabling KEDA outright. Applies to the chart's default worker Deployment only: n8n_worker_pools pools have their own ScaledObjects and keep scaling on their own queues. Requires chart 1.13.0 or newer (the module default); a plan-time warning fires otherwise. The worker Deployment and its ScaledObject always render regardless of n8n_worker_keda_min_replicas, since n8n.tf floors queueMode.workerReplicaCount at 1 independently of that value, so there is always a ScaledObject for these annotations to land on. The key shipped in chart 1.12.0, but that release still sets the worker's spec.replicas on every Helm upgrade, so a later apply while paused can write the floor back over the held count."
+  description = "Pauses KEDA autoscaling of the default worker Deployment. While paused, the workers hold their current replica count, or n8n_worker_keda_paused_replica_count if set. Use it for a maintenance window or to drain the queue before a migration. Does not pause n8n_worker_pools, which keep scaling on their own queues."
   type        = bool
   default     = false
   nullable    = false
 }
 
 variable "n8n_worker_keda_paused_replica_count" {
-  description = "Replica count the worker Deployment holds while n8n_worker_keda_pause is true (sets autoscaling.keda.sh/paused-replicas, the chart's keda.worker.pausedReplicaCount). Null (the default) freezes workers at whatever count they had when paused. 0 scales workers to zero, e.g. to stop consuming jobs while they queue in Redis ahead of a migration. Ignored, with a plan-time warning, when n8n_worker_keda_pause is false. While paused, an explicit count above n8n_worker_keda_max_replicas replaces that maximum in the plan-time node-capacity and database connection-budget warnings. A null count is assumed to be within the maximum, so workers already held above it when paused are not warned about."
+  description = "Replica count the default workers hold while n8n_worker_keda_pause is true. Null (the default) keeps the count they had when paused. 0 stops the workers, so jobs wait in Redis. Ignored, with a plan-time warning, when n8n_worker_keda_pause is false."
   type        = number
   default     = null
 
@@ -3806,50 +3569,26 @@ variable "n8n_worker_keda_paused_replica_count" {
 
 variable "n8n_dns_config" {
   description = <<-EOT
-    Pod-level DNS settings applied to the main, worker and webhook-processor pods
-    (the chart's top-level `dnsConfig`, rendered into all three pod specs).
-    Defaults to null, which omits the block entirely and leaves Kubernetes'
-    defaults in place, so this is a no-op unless set.
+    Pod DNS settings (`dnsConfig`) for the main, worker and webhook
+    processor pods. Null (the default) leaves the Kubernetes defaults in
+    place.
 
-    THE REASON THIS EXISTS: Kubernetes injects `options ndots:5` plus four search
-    domains into every pod. A name with FEWER than 5 dots is tried against every
-    search domain BEFORE being tried as written. Every AWS endpoint n8n talks to
-    that has 4 dots or fewer therefore costs FIVE DNS queries, four of them
-    guaranteed NXDOMAIN. Measured on a 246-pod deployment at roughly 670 req/s:
-    12,794 DNS queries/s sustained, peaking at 15,098 (22.5 per HTTP request),
-    of which 80.0% were NXDOMAIN, which is exactly the predicted 4-in-5. That
-    volume saturated the cluster's two CoreDNS replicas and produced
-    `getaddrinfo EAI_AGAIN` on S3 writes, surfacing to callers as HTTP 500s.
-
-    Which endpoints are affected depends only on their dot count:
-      s3.<region>.amazonaws.com bucket endpoints   4 dots  -> amplified 5x
-      <svc>.<ns>.svc.cluster.local                 4 dots  -> amplified 5x
-      RDS/Aurora writer endpoints                  5 dots  -> not amplified
-      ElastiCache endpoints                        6 dots  -> not amplified
-
-    The standard remedy is `ndots: 1`, which makes any name containing at least
-    one dot resolve directly and cuts DNS volume roughly 5x. It is safe here
-    because this module addresses every in-cluster dependency by FQDN already;
-    bare single-label names (0 dots) still use the search path unchanged:
+    The main use is `ndots: 1`. Kubernetes' default of `ndots:5` makes each
+    lookup of a name with fewer than 5 dots, such as an S3 endpoint or an
+    in-cluster service FQDN, cost five DNS queries. At high request rates
+    that can overload CoreDNS and cause failed requests.
 
       n8n_dns_config = {
         options = [{ name = "ndots", value = "1" }]
       }
 
-    Setting `ndots` lower than the longest bare name you rely on will break that
-    name's resolution, so if you add your own single-label service references,
-    either write them as FQDNs or leave this unset.
+    With `ndots: 1`, single-label names still use the search path, so write
+    your own in-cluster service references as FQDNs.
 
-    Nameservers are validated as plain IPv4 or IPv6 addresses, at most 3,
-    matching the limits the Kubernetes pod spec enforces at admission.
-
-    Search domains are validated to Kubernetes' relaxed rules
-    (RelaxedDNSSearchValidation, on by default since 1.33 and GA in 1.34):
-    lowercase RFC 1123 subdomains of at most 253 characters, underscores
-    permitted, and a bare "." accepted. Clusters on 1.32 or older validate
-    strictly at admission, unless the RelaxedDNSSearchValidation feature
-    gate is enabled by hand, and reject "." and underscore-containing
-    domains even though this module's plan accepts them.
+    Nameservers are IPv4 or IPv6 addresses, at most 3. Clusters on
+    Kubernetes 1.32 or older reject a search domain of "." or one that
+    contains an underscore, even though the plan accepts them. See
+    docs/networking.md.
   EOT
 
   type = object({
@@ -3938,7 +3677,7 @@ variable "n8n_dns_config" {
 # per entry, alongside the chart's own unlabelled worker deployment.
 
 variable "n8n_worker_extra_env" {
-  description = "Additional environment variables injected into worker pods only, converted into the Helm chart's env.worker map (chart 2.0's flat NAME: value model for worker pods; queueMode.workerExtraEnv before it). Use this for worker-only tuning that must not reach main or webhook-processor pods; n8n_extra_env is the equivalent for all three. This reaches every worker, the chart's own unlabelled deployment and each n8n_worker_pools pool alike, because they render from one shared pod template; a pool's own extra_env is applied after this and wins on a repeated name. Set it here for tuning that should apply pool-wide, and on the pool for tuning that should not. N8N_WORKER_POOL_NAME is rejected here along with the other module-managed names: pool membership is owned by n8n_worker_pools, which also builds the queue and the KEDA scaler that go with it, and pinning the chart's own worker deployment to a pool through this input would leave those workers consuming a pool queue that nothing scales. Rejected at plan time for the same module-managed names as n8n_extra_env, and for the same deprecated names (N8N_AVAILABLE_BINARY_DATA_MODES and WEBHOOK_URL) with their own error. Like n8n_extra_env, values render into the chart's env ConfigMap, so Kubernetes does not expand $(VAR) references in them."
+  description = "Extra environment variables for worker pods only, in the same format as n8n_extra_env and with the same rejected names, plus N8N_WORKER_POOL_NAME. It reaches the default workers and every n8n_worker_pools pool; a pool's own extra_env wins on a repeated name. Values are stored in plain text in ConfigMaps, and Kubernetes does not expand $(VAR) references in them."
   type = list(object({
     name  = string
     value = string
@@ -3985,7 +3724,7 @@ variable "n8n_worker_extra_env" {
 }
 
 variable "n8n_worker_pools" {
-  description = "EARLY ALPHA, SUBJECT TO CHANGE WITHOUT NOTICE: tracks n8n's own worker pools feature and the chart support for it, both alpha upstream. Labelled worker pools to run beside the chart's own unlabelled worker deployment. Each entry becomes one queueMode.workerGroups entry in the Helm release, which renders one Deployment (identical to the chart's worker pods but carrying N8N_WORKER_POOL_NAME) and one KEDA ScaledObject watching that pool's own `jobs-<name>` queue, so a pool autoscales on its own backlog rather than the default queue's. Requires an n8n_chart_version whose chart supports queueMode.workerGroups: that feature (n8n-io/n8n-hosting#189) is merged to the chart's preview/worker-pools branch but not released to a numbered chart version, and an older chart accepts the key and renders nothing for it, so a precondition on the Helm release fails the plan for every chart version except a prerelease tagged `preview.*` (taken at the caller's word) or one attested with n8n_worker_pools_chart_verified. An official preview build can be published from that branch's Preview chart GitHub Action (n8n-io/n8n-hosting#191) to oci://ghcr.io/n8n-io/n8n-helm-chart, this variable's default n8n_chart_repository. It must be chart major 2 or higher (e.g. 2.0.0-preview.workerpools.1), and no such build exists until that branch is rebased onto chart 2.0, so pools cannot currently be deployed. A pool's extra_env is still passed in the pre-2.0 list shape and is not verified against any chart 2.x build. See examples/worker-pools/README.md for the exact command and a private-mirror fallback. A pool's extra_env is rejected at plan time for the same module-managed and deprecated names as n8n_worker_extra_env, and for N8N_WORKER_POOL_NAME, which the pool's name owns."
+  description = "Early alpha, subject to change without notice. Labelled worker pools that run beside the default workers. Each entry creates a worker Deployment and a KEDA ScaledObject that scales on the pool's own `jobs-<name>` queue. Needs a chart that renders queueMode.workerGroups, which no released chart does yet: the plan fails unless n8n_chart_version is a `preview.*` prerelease or you set n8n_worker_pools_chart_verified. A pool's extra_env rejects the same names as n8n_worker_extra_env. See examples/worker-pools/README.md."
   type = list(object({
     name         = string
     min_replicas = optional(number, 1)
@@ -4167,7 +3906,7 @@ variable "n8n_worker_pools" {
 }
 
 variable "n8n_worker_pools_chart_verified" {
-  description = "Attests that n8n_chart_version, whatever repository it resolves from, renders queueMode.workerGroups. Only consulted when n8n_worker_pools is non-empty and n8n_chart_version is NOT exempt automatically; the only automatic exemption is a prerelease segment starting with \"preview.\" (such as 2.0.0-preview.workerpools.1), the tag the preview/worker-pools branch's own `Preview chart` GitHub Action publishes. Every other version -- a numbered release, an upstream release candidate matching \"-rc.<N>\" (such as 2.0.0-rc.1), a \"-beta.N\" or \"-alpha.N\" build, or anything else cut from main -- is not exempt and requires this attestation, because main does not carry queueMode.workerGroups regardless of what its prerelease tag is named. This exists for the one case a tag can't cover: a private mirror serving a numbered version you have already built with the feature (n8n-io/n8n-hosting#189) baked in, so you would rather not tag your own build as a prerelease. Setting this to true is a one-time promise, not an automated guarantee: nothing re-checks it if n8n_chart_version later changes to point at a different, unverified chart, so treat a bump to this variable's pinned version with the same scrutiny as setting this flag the first time. Leave it false once n8n-io/n8n-hosting#189 merges to main and a real numbered floor replaces this guard entirely (n8n-io/terraform-aws-n8n#125 tracks that)."
+  description = "Confirms that the chart at n8n_chart_version renders queueMode.workerGroups. Needed when n8n_worker_pools is set and the chart version is not a prerelease that starts with \"preview.\" (such as 2.0.0-preview.workerpools.1), for example for a chart you built with the feature and serve from a private mirror. Nothing re-checks it when n8n_chart_version changes: an older chart accepts the pools and renders nothing. See examples/worker-pools/README.md."
   type        = bool
   default     = false
   nullable    = false
