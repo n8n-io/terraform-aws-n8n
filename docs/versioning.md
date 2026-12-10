@@ -459,10 +459,9 @@ latest release reports `OK`, not drift; a prerelease or build-metadata
 version, in a constraint or as the latest release, is an explicit `ERROR`,
 and Terraform's rule that an exact constraint cannot be combined with
 another is not enforced, since Terraform validates `versions.tf` itself),
-the CI toolchain (GitHub releases, including `markdownlint-cli`, with the
-workflow's per-run `GH_TOKEN` sent to `api.github.com` only, so unauthenticated
-rate limits do not fail the lookups; `checkov` from PyPI, where CI installs
-it), the four controller charts this module installs (their
+the CI toolchain (`markdownlint-cli` and the other tools from their GitHub
+releases, `checkov` from PyPI, where CI installs it), the four controller
+charts this module installs (their
 own chart repositories' `index.yaml`), the n8n chart (its own
 `oci://ghcr.io/n8n-io/n8n-helm-chart` registry's anonymous tag list, via a
 short-lived unauthenticated token and the Docker Distribution `tags/list`
@@ -475,7 +474,9 @@ GHCR), and `kubernetes_version` against EKS's supported-version list via
 `endoflife.date`'s public JSON API (an aggregator over AWS's own
 release-calendar docs; AWS itself does not publish this behind an API),
 cross-checked against checkov's `CKV_AWS_339` allow-list (see the
-`kubernetes_version` entry above).
+`kubernetes_version` entry above). GitHub release lookups send the
+workflow's per-run `GH_TOKEN`, to `api.github.com` only, so unauthenticated
+rate limits do not fail them.
 
 Each pin is classified `DRIFT` (behind upstream, or a provider constraint
 that no longer admits the latest release), `OK` (current, or a constraint
