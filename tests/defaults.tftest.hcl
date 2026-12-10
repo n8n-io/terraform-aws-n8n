@@ -11996,6 +11996,108 @@ run "otel_headers_secret_ref_rejects_an_invalid_key" {
   expect_failures = [var.n8n_otel_exporter_otlp_headers_secret_ref]
 }
 
+# ── Log streaming destinations from a Secret ─────────────────────────────────
+# Same contract as the OTLP headers reference above: the secretKeyRef reaches
+# each container's env list, never the env ConfigMap or Terraform state.
+run "log_streaming_secret_ref_renders_a_secret_key_ref" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming" }
+  }
+
+  assert {
+    condition = (
+      local.n8n_env_shared.N8N_LOG_STREAMING_DESTINATIONS.secretKeyRef.name == "log-streaming" &&
+      local.n8n_env_shared.N8N_LOG_STREAMING_DESTINATIONS.secretKeyRef.key == "destinations"
+    )
+    error_message = "n8n_log_streaming_destinations_secret_ref must reach env.shared as a secretKeyRef, with key defaulting to \"destinations\"."
+  }
+
+  assert {
+    condition     = local.n8n_env_shared.N8N_LOG_STREAMING_MANAGED_BY_ENV == "true"
+    error_message = "The master switch must still render N8N_LOG_STREAMING_MANAGED_BY_ENV."
+  }
+}
+
+run "log_streaming_literal_still_renders_json" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env = true
+    n8n_log_streaming_destinations   = [{ type = "syslog", label = "SIEM" }]
+  }
+
+  assert {
+    condition     = jsondecode(nonsensitive(local.n8n_log_streaming_destinations_env.N8N_LOG_STREAMING_DESTINATIONS))[0].type == "syslog"
+    error_message = "n8n_log_streaming_destinations must keep rendering as a JSON-encoded literal."
+  }
+}
+
+run "log_streaming_secret_ref_with_master_off_triggers_check_warning" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming" }
+  }
+
+  expect_failures = [check.log_streaming_destinations_require_managed_by_env]
+
+  assert {
+    condition     = !contains(keys(local.n8n_env_shared), "N8N_LOG_STREAMING_DESTINATIONS")
+    error_message = "With n8n_log_streaming_managed_by_env = false, the destinations reference must not reach env.shared."
+  }
+}
+
+run "log_streaming_rejects_both_inputs" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations            = [{ type = "syslog" }]
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming" }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_secret_ref_rejects_an_invalid_name" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "Log_Streaming" }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_secret_ref_rejects_a_dot_dot_key" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming", key = "..data" }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_secret_ref_accepts_a_custom_key" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming", key = "dest.json" }
+  }
+
+  assert {
+    condition     = local.n8n_log_streaming_destinations_env.N8N_LOG_STREAMING_DESTINATIONS.secretKeyRef.key == "dest.json"
+    error_message = "A caller-supplied key must be passed through."
+  }
+}
+
 # ── EKS control-plane hardening (issue #27) ───────────────────────────────────
 # These assertions exist because checkov no longer covers them. CKV_AWS_58
 # (secrets encryption) carries a checkov:skip in eks.tf: the check reads

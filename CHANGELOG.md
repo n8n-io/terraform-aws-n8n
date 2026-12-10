@@ -160,6 +160,13 @@ before you apply. The changes that need a decision or an action:
   Terraform state, the Helm release and the chart 2.0 env ConfigMaps, where
   the literal `n8n_otel_exporter_otlp_headers` now lands. Mutually exclusive
   with `n8n_otel_exporter_otlp_headers`.
+- `n8n_log_streaming_destinations_secret_ref`: reads the log streaming
+  destinations JSON (`N8N_LOG_STREAMING_DESTINATIONS`) from a caller-managed
+  Kubernetes Secret (key defaults to `destinations`), rendered into
+  `env.shared` as a `secretKeyRef`. Webhook headers and Sentry DSNs stay out
+  of Terraform state, the Helm release and the chart 2.0 env ConfigMaps.
+  Mutually exclusive with a non-empty `n8n_log_streaming_destinations`;
+  ignored while `n8n_log_streaming_managed_by_env = false`.
 
 ### Changed
 

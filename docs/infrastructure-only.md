@@ -238,7 +238,8 @@ The values file needs care:
 
 - **It is marked sensitive.** `n8n_otel_exporter_otlp_headers` and
   `n8n_log_streaming_destinations` render into it, and so does any literal
-  credential you put into `n8n_extra_env`. Check it before you commit it to
+  credential you put into `n8n_extra_env`. Their `*_secret_ref` variants
+  render only a Secret name and key. Check it before you commit it to
   a Git repository that Argo CD or Flux reads.
 - **It follows the chart's values schema.** The content is valid for
   `n8n_chart_version` and changes when that version changes.
