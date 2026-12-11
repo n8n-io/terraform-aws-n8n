@@ -1136,8 +1136,8 @@ locals {
     } : {},
   )
 
-  # The chart's values.yaml default for redis.worker.timeout, in seconds, as of
-  # the pinned n8n_chart_version (2.0.0). Used only by n8n.tf's
+  # The chart's values.yaml default for redis.worker.timeout, in seconds, at the
+  # pinned n8n_chart_version. Used only by n8n.tf's
   # graceful_shutdown_fits_grace_period check, for callers who leave
   # n8n_graceful_shutdown_timeout null. tests/scripts/check-main-chart.sh
   # renders the real chart and fails if its default drifts from 30, so update

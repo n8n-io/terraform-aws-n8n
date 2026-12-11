@@ -858,11 +858,9 @@ locals {
     # deployment-worker.yaml: it now omits spec.replicas entirely once an
     # autoscaler owns the count, which this module's worker deployment always
     # satisfies (keda.enabled = true with non-empty keda.worker.triggers
-    # below, and workerReplicaCount is never 0; see below), so
-    # workerReplicaCount only still takes effect as the literal spec.replicas
-    # value on an older, preview, or unverified chart (see
-    # n8n_chart_has_worker_only_runners in scaling.tf for the same version
-    # gate applied to task-runner placement).
+    # below, and workerReplicaCount is never 0; see below), so on every chart
+    # 2.x, workerReplicaCount no longer reaches the worker's
+    # spec.replicas.
     # deployment-webhook-processor.yaml carries the identical
     # chart-side guard from the same release, but this module never
     # satisfies it: keda.webhookProcessor.enabled is never set, and
@@ -1979,9 +1977,8 @@ check "worker_keda_paused_replica_count_requires_pause" {
 # fit the same way, but this was never checked before that input existed, so a
 # hard error here would break configurations that already plan. A warning
 # surfaces the risk without failing the plan. Skipped for a custom
-# n8n_chart_repository, whose values.yaml default this module cannot verify
-# (same reasoning as n8n_chart_has_worker_only_runners in scaling.tf); the
-# explicit-value validation still applies there, because it does not depend on
+# n8n_chart_repository, whose values.yaml default this module cannot verify;
+# the explicit-value validation still applies there, because it does not depend on
 # the chart's default.
 check "graceful_shutdown_fits_grace_period" {
   assert {
@@ -2002,7 +1999,7 @@ check "graceful_shutdown_fits_grace_period" {
 check "custom_image_repository_needs_an_explicit_tag" {
   assert {
     condition     = var.n8n_image_repository != null ? var.n8n_image_tag != null : true
-    error_message = "n8n_image_repository is set but n8n_image_tag is null, so the chart appends the selected chart version's default tag, its appVersion (3.4.1 for the default upstream chart 2.0.0; other chart versions use their own). If this tag is absent from the custom repository, the pods fail with ImagePullBackOff. Set n8n_image_tag to a tag that exists in this repository. Ignore this warning only if the repository publishes the selected chart's default tag."
+    error_message = "n8n_image_repository is set but n8n_image_tag is null, so the chart appends the selected chart version's default tag, its appVersion (the n8n version that chart release ships). If this tag is absent from the custom repository, the pods fail with ImagePullBackOff. Set n8n_image_tag to a tag that exists in this repository. Ignore this warning only if the repository publishes the selected chart's default tag."
   }
 }
 
@@ -2019,7 +2016,7 @@ check "custom_image_tag_needs_a_task_runner_tag" {
         ) : true
       ) : true
     ) : true
-    error_message = "A custom n8n image (n8n_image_repository + n8n_image_tag) is set with task runners enabled and the default runner repository, but n8n_task_runner_image_tag is null. The chart tags the runner sidecar from the app image, so the sidecar resolves to n8nio/runners:<n8n_image_tag> and every pod carrying a runner sidecar (workers only in upstream chart 2.0.0 queue mode) fails with ImagePullBackOff unless that exact tag exists upstream, which fails the apply rather than completing with broken pods. Set n8n_task_runner_image_tag to the n8n version the custom image is built from. Ignore this warning if the custom image's tag is itself a published n8n version."
+    error_message = "A custom n8n image (n8n_image_repository + n8n_image_tag) is set with task runners enabled and the default runner repository, but n8n_task_runner_image_tag is null. The chart tags the runner sidecar from the app image, so the sidecar resolves to n8nio/runners:<n8n_image_tag> and every pod carrying a runner sidecar (workers only, in the queue mode this module always runs) fails with ImagePullBackOff unless that exact tag exists upstream, which fails the apply rather than completing with broken pods. Set n8n_task_runner_image_tag to the n8n version the custom image is built from. Ignore this warning if the custom image's tag is itself a published n8n version."
   }
 }
 

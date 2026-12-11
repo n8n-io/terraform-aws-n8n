@@ -1,0 +1,241 @@
+# Opens a weekly pull request moving n8n_chart_version to the newest chart in
+# the same major. Runs on Thursdays, the morning after the chart's Wednesday
+# release. It never crosses a major, moves backwards or merges.
+name: Bump n8n chart version
+
+on:
+  schedule:
+    # Thursday 09:00 UTC, the morning after the chart's Wednesday release.
+    - cron: "0 9 * * 4"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Chart version to bump to, for example 2.1.0. Leave empty for the newest in the current major."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump-chart-version
+  cancel-in-progress: false
+
+env:
+  BRANCH: automated/bump-n8n-chart
+  # Same versions as .github/workflows/terraform-tests.yml: the docs job
+  # fails on any README whitespace a different terraform-docs would produce.
+  TERRAFORM_DOCS_VERSION: v0.24.0
+  # From the release's terraform-docs-v0.24.0.sha256sum (linux-amd64).
+  TERRAFORM_DOCS_SHA256: 9005daf969de0b50134493a2c00078b49f5f5b39d021cda7c89bf4d4f3d776d3
+  HELM_VERSION: v4.3.1
+
+jobs:
+  bump:
+    # A fork inherits this workflow, and has no App to open the PR with.
+    if: github.repository == 'n8n-io/terraform-aws-n8n'
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are SHA pinned here, as this job later holds a write token.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          # The push below uses the App token, so the checkout keeps none.
+          persist-credentials: false
+
+      - name: Resolve versions
+        id: target
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          # workflow_dispatch lets the caller pick any ref; a bump PR built
+          # from another branch's workflow is not one to open.
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::this job only runs from main, but $GITHUB_REF was dispatched."
+            exit 1
+          fi
+
+          source tests/scripts/lib/tf-defaults.sh
+          current=$(read_default n8n_chart_version variables.tf)
+          version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$current" =~ $version_re ]]; then
+            echo "::error::n8n_chart_version defaults to '$current', not a numbered release."
+            exit 1
+          fi
+          major=${current%%.*}
+
+          if [[ -n "${REQUESTED:-}" ]]; then
+            target=$REQUESTED
+          else
+            # The registry Helm pulls from, not n8n-hosting's Git tags: a tag
+            # can exist before its chart is published. Only plain X.Y.Z tags
+            # in the current major; the registry also holds prereleases and
+            # digest tags.
+            token=$(curl -sf --max-time 15 "https://ghcr.io/token?scope=repository:n8n-io/n8n-helm-chart/n8n:pull&service=ghcr.io" | jq -r '.token // empty')
+            resp=$(curl -sf -i --max-time 15 -H "Authorization: Bearer $token" \
+              "https://ghcr.io/v2/n8n-io/n8n-helm-chart/n8n/tags/list?n=1000" | tr -d '\r')
+            # A Link header means a truncated list that could miss the newest tag.
+            if printf '%s\n' "$resp" | awk 'NF == 0 { exit } tolower($1) == "link:" { found = 1 } END { exit !found }'; then
+              echo "::error::the ghcr.io tag list is paginated; only the first page was read."
+              exit 1
+            fi
+            target=$(printf '%s\n' "$resp" | awk 'body { print } NF == 0 { body = 1 }' | jq -r '.tags[]' |
+              grep -E "^${major}\.[0-9]+\.[0-9]+$" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+            if [[ -z "$target" ]]; then
+              echo "::error::no numbered chart ${major}.x release found on ghcr.io."
+              exit 1
+            fi
+          fi
+
+          # The script repeats these checks; doing them here lets a no-op week
+          # stop before installing anything or minting a token.
+          if [[ ! "$target" =~ $version_re || "${target%%.*}" != "$major" ]]; then
+            echo "::error::'$target' is not a numbered chart ${major}.x release. A chart major is a hand-written pull request."
+            exit 1
+          fi
+          if [[ "$target" == "$current" ]]; then
+            echo "Already on $current, nothing to do."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$(printf '%s\n%s\n' "$current" "$target" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$target" ]]; then
+            echo "::error::$target is behind $current. This job only moves forward."
+            exit 1
+          fi
+
+          {
+            echo "current=$current"
+            echo "version=$target"
+            echo "changed=true"
+          } >> "$GITHUB_OUTPUT"
+          echo "Bumping chart $current to $target"
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        if: steps.target.outputs.changed == 'true'
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install terraform-docs
+        if: steps.target.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          curl -sSLo /tmp/td.tar.gz \
+            "https://terraform-docs.io/dl/${TERRAFORM_DOCS_VERSION}/terraform-docs-${TERRAFORM_DOCS_VERSION}-$(uname)-amd64.tar.gz"
+          echo "${TERRAFORM_DOCS_SHA256}  /tmp/td.tar.gz" | sha256sum --check --strict
+          tar -xzf /tmp/td.tar.gz -C /tmp terraform-docs
+          sudo install -m 0755 /tmp/terraform-docs /usr/local/bin/terraform-docs
+
+      - name: Rewrite pins
+        id: rewrite
+        if: steps.target.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Before the rewrite: the diff script reads the current pin from
+          # variables.tf. The reviewer starts from this diff.
+          tests/scripts/chart-values-diff.sh "$VERSION" > /tmp/values.diff
+          scripts/bump-chart-version.sh "$VERSION"
+          git --no-pager diff --stat
+
+          app=$(helm show chart oci://ghcr.io/n8n-io/n8n-helm-chart/n8n --version "$VERSION" |
+            awk '$1 == "appVersion:" { gsub(/"/, "", $2); print $2 }')
+          echo "app_version=$app" >> "$GITHUB_OUTPUT"
+
+      - name: Mint bot token
+        id: app-token
+        if: steps.target.outputs.changed == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Push bump branch
+        if: steps.target.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          git commit --all --message "feat(chart): bump the n8n chart to $VERSION"
+
+          # One branch, rebuilt from main, so a stale bump PR is updated rather
+          # than joined by a second one. If it already holds this exact bump on
+          # this main, leave it alone so CI and approvals aren't reset.
+          remote=""
+          if git fetch --quiet --depth=2 origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
+            remote=$(git rev-parse "refs/remotes/origin/$BRANCH")
+            if [[ "$(git rev-parse "$remote^{tree}")" == "$(git rev-parse "HEAD^{tree}")" &&
+                  "$(git rev-parse "$remote^")" == "$(git rev-parse "HEAD^")" ]]; then
+              echo "$BRANCH already holds this bump; not pushing."
+              exit 0
+            fi
+          fi
+          git push --force-with-lease="refs/heads/$BRANCH:$remote" \
+            "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$BRANCH"
+
+      - name: Open or update PR
+        if: steps.target.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          CURRENT: ${{ steps.target.outputs.current }}
+          VERSION: ${{ steps.target.outputs.version }}
+          APP_VERSION: ${{ steps.rewrite.outputs.app_version }}
+        run: |
+          set -euo pipefail
+
+          # A changed default is a minor-version change for the module
+          # (docs/versioning.md, Minor-required), so always feat, never fix.
+          title="feat(chart): bump the n8n chart to $VERSION"
+
+          diff=$(cat /tmp/values.diff)
+          # A PR body is capped at 65,536 characters.
+          if (( ${#diff} > 50000 )); then
+            diff="${diff:0:50000}
+          ... (truncated; run tests/scripts/chart-values-diff.sh $VERSION from main)"
+          fi
+
+          body=$(cat <<EOF
+          Moves \`n8n_chart_version\`'s default from \`$CURRENT\` to \`$VERSION\`, which ships n8n \`$APP_VERSION\`. Callers that leave \`n8n_chart_version\` and \`n8n_image_tag\` unset get an in-place \`helm upgrade\` on their next apply.
+
+          Chart release notes: https://github.com/n8n-io/n8n-hosting/releases/tag/v$VERSION
+
+          CI checks the parts a script can: the \`chart\` and \`helm-render\` jobs render the new chart, \`chart-coverage\` compares its top-level values keys with \`docs/helm-chart-coverage.md\`, and \`webhook-routes\` compares n8n \`$APP_VERSION\`'s webhook routes with \`n8n_webhook_path_prefixes\`.
+
+          For the reviewer:
+
+          - [ ] Read the chart release notes, and its \`UPGRADING.md\` if it changed.
+          - [ ] Check the \`values.yaml\` diff below against the rows of \`docs/helm-chart-coverage.md\` it touches. The coverage check only compares top-level keys.
+          - [ ] If anything reaches this module, add a section to \`docs/versioning.md\` and \`docs/upgrading-n8n.md\`.
+          - [ ] If \`webhook-routes\` exits 1 on an uncovered route, add its prefix to \`n8n_webhook_path_prefixes\`. Exit 2 means nothing was compared: re-run, or update the parser. A stale entry is a decision; see \`AGENTS.md\`.
+
+          This branch is rebuilt from main every Thursday, and anything pushed to it is lost. To add docs or a fix, branch from it, open your own pull request, and close this one.
+
+          <details><summary><code>values.yaml</code> diff, $CURRENT to $VERSION</summary>
+
+          \`\`\`diff
+          $diff
+          \`\`\`
+
+          </details>
+          EOF
+          )
+
+          # --head matches on branch name alone, so only act on a PR from
+          # this repository, never a fork's branch of the same name.
+          pr=$(gh pr list --head "$BRANCH" --base main --state open \
+            --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository == false)) | .[0].number // empty')
+
+          if [[ -z "$pr" ]]; then
+            gh pr create --base main --head "$BRANCH" --title "$title" --body "$body"
+          else
+            gh pr edit "$pr" --title "$title" --body "$body"
+          fi

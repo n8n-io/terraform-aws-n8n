@@ -7,8 +7,7 @@
 #
 # N8N_CHART_DIR: point at a local chart checkout instead of `helm pull`-ing
 # the pinned n8n_chart_version. Useful against a chart still in review (no
-# released version to pull). When set, the pinned-appVersion assertion below
-# is skipped: there is no release to compare it against. Resolved to an
+# released version to pull). Resolved to an
 # absolute path before this script cd's to the repo root, so a relative
 # value is interpreted relative to the directory the script was invoked
 # from, not the repo.
@@ -63,12 +62,18 @@ if [[ -n "${N8N_CHART_DIR:-}" ]]; then
   cp -R "$N8N_CHART_DIR"/. "$tmp/n8n"
   app_version=$(console <<< "yamldecode(file(\"$tmp/n8n/Chart.yaml\")).appVersion")
   chart_version="local $(console <<< "yamldecode(file(\"$tmp/n8n/Chart.yaml\")).version" | tr -d '"')"
-  echo "Using local chart checkout $N8N_CHART_DIR (appVersion=$app_version); skipping pinned-appVersion assertion" >&2
+  echo "Using local chart checkout $N8N_CHART_DIR (appVersion=$app_version)" >&2
 else
   helm pull "$chart_repository/n8n" --version "$chart_version" --untar --untardir "$tmp"
   app_version=$(console <<< "yamldecode(file(\"$tmp/n8n/Chart.yaml\")).appVersion")
-  [[ "$app_version" == "3.4.1" ]] || { echo "Review image fallback tests for appVersion=$app_version" >&2; exit 1; }
 fi
+# The explicit-tag scenarios below need tags that differ from the chart's
+# appVersion, or they would pass by coincidence.
+[[ "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+  || { echo "FAIL: chart appVersion '$app_version' is not an n8n version" >&2; exit 1; }
+case "$app_version" in
+  2.39.6|2.41.4) echo "FAIL: appVersion $app_version collides with an explicit-tag scenario below; pick other tags" >&2; exit 1 ;;
+esac
 
 # Chart 1.16.0 skips the single-main PDB (n8n-io/n8n-hosting#228) and adds the
 # task-runner liveness probe (n8n-io/n8n-hosting#223); chart 2.0 keeps both.
@@ -209,9 +214,6 @@ echo "PASS: chart $chart_version, main/worker/webhook-processor containers load 
 
 # Explicit app tags must override appVersion; runner tags follow the app unless
 # explicitly set. Custom repositories must not reset either explicit tag.
-# The explicit scenario deliberately picks a tag other than the pinned
-# chart's appVersion (3.4.1): using the same value would make "explicit tag
-# wins" indistinguishable from "fallback to appVersion" wins by coincidence.
 for scenario in explicit custom; do
   args=(--set-string image.tag=2.39.6)
   repository=docker.n8n.io/n8nio/n8n

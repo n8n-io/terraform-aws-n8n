@@ -18,7 +18,7 @@ waiting for a user to report a version nobody re-checked.
 | `random` provider constraint | `versions.tf` (root, `examples/large`) | Patch-safe |
 | `time` provider constraint | `versions.tf` (root only) | Patch-safe |
 | `required_version` (Terraform CLI floor) | 13 `versions.tf`/`providers.tf` files: root, `modules/controllers`, and every `examples/*` | Verification-required. Must stay equal to `TF_FLOOR_VERSION` (below) |
-| `n8n_chart_version` default | `variables.tf` | Minor-required for same-major bumps; a chart major (e.g. `1.x` to `2.x`) is Verification-required — see [Chart 2.0 upgrade requirements](#chart-20-upgrade-requirements) |
+| `n8n_chart_version` default | `variables.tf` | Minor-required for same-major bumps, opened weekly by a workflow (see [Weekly n8n chart bump](#weekly-n8n-chart-bump)); a chart major (e.g. `1.x` to `2.x`) is Verification-required — see [Chart 2.0 upgrade requirements](#chart-20-upgrade-requirements) |
 | `lbc_chart_version`, `cluster_autoscaler_chart_version`, `metrics_server_chart_version`, `keda_chart_version` defaults | `variables.tf` | Minor-required |
 | `kubernetes_version` default | `variables.tf`, and independently in `examples/customer-managed-cluster` and `examples/customer-managed-everything` | Verification-required (stays `1.35`; see below for why `1.36` isn't a currency gap) |
 | `db_engine_version` default | `variables.tf` | Minor-required |
@@ -104,6 +104,15 @@ in this module's case, taking everything inside it down too), which is worse
 than living with the provider's deprecation warning until it ships that
 support.
 
+## Weekly n8n chart bump
+
+`.github/workflows/bump-chart-version.yml` runs every Thursday and opens a pull
+request moving `n8n_chart_version` to the newest chart in the same major. It
+never crosses a major or merges on its own, so each bump is reviewed before it
+lands. It writes no CHANGELOG entry, as release-please generates one from the
+pull request title. Each bump is titled `feat`, so every merged bump cuts a
+minor release.
+
 ## Chart 1.12.0 upgrade requirements
 
 The default moves from `1.11.0` to `1.12.0`, so this belongs in a minor
@@ -116,8 +125,9 @@ its running version before changing the chart; see
 Rendering tests cover fallback and explicit image tags, custom repositories,
 and worker-only task runners in queue mode. The capacity model removes main
 runner requests for upstream `1.12.0`, `1.13.0`, `1.14.0`, `1.15.0` and `1.16.0`, ignoring build metadata
-but not prerelease suffixes. Verify topology before extending that
-exception to any other release or repository. Worker pools still require
+but not prerelease suffixes. That exception was later removed, as chart 2.x
+never puts runners on main in queue mode, so custom and preview charts are now
+counted the same way as the default. Worker pools still require
 their separate preview or verified custom chart.
 
 ## Chart 1.13.0 upgrade requirements
