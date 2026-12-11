@@ -233,7 +233,10 @@ before you apply. The changes that need a decision or an action:
     ConfigMaps in the n8n namespace can read them, which includes
     `n8n_otel_exporter_otlp_headers` and `n8n_log_streaming_destinations`.
     Use `n8n_otel_exporter_otlp_headers_secret_ref` for collector
-    credentials.
+    credentials and `n8n_log_streaming_destinations_secret_ref` for
+    destination credentials. Switching does not remove the old value from
+    earlier state versions or Helm release revisions, so rotate credentials
+    you supplied as literals.
   - The Kubernetes Secret `secretRefs.existingSecret` points at
     (`kubernetes_secret.n8n`, or the caller's own Secret via
     `n8n_encryption_key_secret_ref`) is now read for only `N8N_ENCRYPTION_KEY`.

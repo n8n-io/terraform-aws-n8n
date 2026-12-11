@@ -12030,8 +12030,8 @@ run "log_streaming_literal_still_renders_json" {
   }
 
   assert {
-    condition     = jsondecode(nonsensitive(local.n8n_log_streaming_destinations_env.N8N_LOG_STREAMING_DESTINATIONS))[0].type == "syslog"
-    error_message = "n8n_log_streaming_destinations must keep rendering as a JSON-encoded literal."
+    condition     = nonsensitive(local.n8n_env_shared.N8N_LOG_STREAMING_DESTINATIONS) == jsonencode([{ type = "syslog", label = "SIEM" }])
+    error_message = "n8n_log_streaming_destinations must reach env.shared as the JSON-encoded literal list."
   }
 }
 

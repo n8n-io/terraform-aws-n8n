@@ -164,6 +164,7 @@ n8n. The Helm values hold only the names.
 | `n8n-enterprise-db-secret` | `password` | The `db_password` output | `db_password_secret_ref` is not set |
 | `n8n-enterprise-redis-secret` | `password` | The `redis_auth_token` output | Redis AUTH is active and `redis_auth_token_secret_ref` is not set |
 | `n8n-ca-bundle-secret` | `ca.crt` | The PEM you passed as `n8n_extra_ca_pem` | `n8n_extra_ca_pem` is set |
+| The name in `n8n_log_streaming_destinations_secret_ref` | Its `key`, default `destinations` | Your log streaming destinations as a JSON array string, read as `N8N_LOG_STREAMING_DESTINATIONS` | `n8n_log_streaming_destinations_secret_ref` is set and `n8n_log_streaming_managed_by_env = true` |
 
 Store each value with no trailing newline. `openssl rand -hex 32` prints one,
 and `kubectl create secret --from-file` keeps it, so strip it first, for
@@ -238,8 +239,10 @@ The values file needs care:
 
 - **It is marked sensitive.** `n8n_otel_exporter_otlp_headers` and
   `n8n_log_streaming_destinations` render into it, and so does any literal
-  credential you put into `n8n_extra_env`. Their `*_secret_ref` variants
-  render only a Secret name and key. Check it before you commit it to
+  credential you put into `n8n_extra_env`.
+  `n8n_otel_exporter_otlp_headers_secret_ref` and
+  `n8n_log_streaming_destinations_secret_ref` render only a Secret name and
+  key instead. Check it before you commit it to
   a Git repository that Argo CD or Flux reads.
 - **It follows the chart's values schema.** The content is valid for
   `n8n_chart_version` and changes when that version changes.
