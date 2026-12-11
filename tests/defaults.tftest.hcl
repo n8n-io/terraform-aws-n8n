@@ -12084,6 +12084,28 @@ run "log_streaming_secret_ref_rejects_a_dot_dot_key" {
   expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
 }
 
+run "log_streaming_secret_ref_rejects_a_single_dot_key" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming", key = "." }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_secret_ref_rejects_a_double_dot_key" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming", key = ".." }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
 run "log_streaming_secret_ref_accepts_a_custom_key" {
   command = plan
 

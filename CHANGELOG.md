@@ -163,8 +163,10 @@ before you apply. The changes that need a decision or an action:
 - `n8n_log_streaming_destinations_secret_ref`: reads the log streaming
   destinations JSON (`N8N_LOG_STREAMING_DESTINATIONS`) from a caller-managed
   Kubernetes Secret (key defaults to `destinations`), rendered into
-  `env.shared` as a `secretKeyRef`. Webhook headers and Sentry DSNs stay out
-  of Terraform state, the Helm release and the chart 2.0 env ConfigMaps.
+  `env.shared` as a `secretKeyRef`. The module records only the Secret name
+  and key, so webhook headers and Sentry DSNs stay out of its Terraform
+  state, the Helm release and the chart 2.0 env ConfigMaps. Populate the
+  Secret outside Terraform to keep them out of state entirely.
   Mutually exclusive with a non-empty `n8n_log_streaming_destinations`;
   ignored while `n8n_log_streaming_managed_by_env = false`.
 
