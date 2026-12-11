@@ -8,7 +8,9 @@
 # an external database and Redis, whose endpoints are plain inputs, so every
 # value in it is known at plan. No computed AWS attribute reaches the values
 # since chart 2.0.0 removed serviceAccount.awsRoleArn, so no override is
-# needed for that either.
+# needed for that either. The one run that needs the module-managed database
+# and Redis (the fixed Secret names) pins their endpoints and AUTH token with
+# override_resource, the way tests/helm-render.tftest.hcl does.
 #
 # What these runs cannot prove, because every provider is mocked:
 #   - that a caller can leave the kubernetes and helm providers unconfigured,
@@ -255,21 +257,21 @@ run "infrastructure_only_creates_no_kubernetes_or_helm_resource" {
 }
 
 # The Secrets and the ServiceAccount each have an input that switches them on.
-# A separate run from the one above, because these inputs need an external
-# Redis and a custom image to plan without unrelated warnings.
+# A separate run from the one above: Redis AUTH needs module-managed Redis with
+# transit encryption, which creates kubernetes_secret.n8n_redis on the default
+# path, and the pull secrets need a custom image to plan without unrelated
+# warnings.
 run "infrastructure_only_skips_secrets_its_inputs_would_otherwise_create" {
   command = plan
 
   variables {
-    create_kubernetes_resources = false
-    create_elasticache          = false
-    redis_host                  = "redis.internal.example.com"
-    redis_auth_token            = "not-a-real-token-0123456789"
-    n8n_image_repository        = "registry.example.com/n8n"
-    n8n_image_tag               = "3.4.1"
-    n8n_task_runner_image_tag   = "3.4.1"
-    n8n_image_pull_secrets      = ["regcred"]
-    n8n_extra_ca_pem            = "-----BEGIN CERTIFICATE-----\nMIIBinfrastructureonly\n-----END CERTIFICATE-----\n"
+    create_kubernetes_resources      = false
+    redis_transit_encryption_enabled = true
+    n8n_image_repository             = "registry.example.com/n8n"
+    n8n_image_tag                    = "3.4.1"
+    n8n_task_runner_image_tag        = "3.4.1"
+    n8n_image_pull_secrets           = ["regcred"]
+    n8n_extra_ca_pem                 = "-----BEGIN CERTIFICATE-----\nMIIBinfrastructureonly\n-----END CERTIFICATE-----\n"
   }
 
   assert {
@@ -426,13 +428,30 @@ run "infrastructure_only_values_name_the_secrets_the_operator_creates" {
   command = plan
 
   variables {
-    create_kubernetes_resources = false
-    create_database             = false
-    db_host                     = "db.internal.example.com"
-    db_password                 = "not-a-real-password"
-    create_elasticache          = false
-    redis_host                  = "redis.internal.example.com"
-    redis_auth_token            = "not-a-real-token-0123456789"
+    create_kubernetes_resources      = false
+    redis_transit_encryption_enabled = true
+  }
+
+  # Module-managed database and Redis: the fixed Secret names are the only
+  # path to them, because a literal db_password or redis_auth_token is
+  # rejected on the external paths in this mode. Their endpoints and the
+  # generated AUTH token are computed, so pin them to make the values known.
+  override_resource {
+    target          = aws_db_instance.n8n
+    override_during = plan
+    values          = { address = "n8n-db.example.internal" }
+  }
+
+  override_resource {
+    target          = aws_elasticache_replication_group.n8n
+    override_during = plan
+    values          = { primary_endpoint_address = "n8n-redis.example.internal" }
+  }
+
+  override_resource {
+    target          = random_password.redis_auth_token
+    override_during = plan
+    values          = { result = "not-a-real-redis-auth-token-0123456789" }
   }
 
   assert {
@@ -473,6 +492,68 @@ run "infrastructure_only_values_name_the_secrets_the_operator_creates" {
     )
     error_message = "The values must carry the ServiceAccount name the S3 association binds, and no serviceAccount.awsRoleArn"
   }
+}
+
+# A literal credential on an external path is rejected: the module creates no
+# Secret in this mode, so it would sit in state and reach nothing but an
+# output. The reference variables are the supported way in.
+run "infrastructure_only_rejects_literal_db_password_on_external_database" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = false
+    create_database             = false
+    db_host                     = "db.internal.example.com"
+    db_password                 = "not-a-real-password"
+  }
+
+  expect_failures = [var.db_password]
+}
+
+run "infrastructure_only_rejects_literal_redis_auth_token_on_external_redis" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = false
+    create_elasticache          = false
+    redis_host                  = "redis.internal.example.com"
+    redis_auth_token            = "not-a-real-token-0123456789"
+  }
+
+  expect_failures = [var.redis_auth_token]
+}
+
+# The rejection is scoped to the external paths. On the module-managed database
+# and Redis both literals stay ignored, as in every mode: only the existing
+# ignored-input warnings fire, and no input validation does.
+run "infrastructure_only_accepts_ignored_literals_on_managed_paths" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources      = false
+    redis_transit_encryption_enabled = true
+    db_password                      = "ignored-on-managed-database"
+    redis_auth_token                 = "ignored-on-managed-redis-0123456789"
+  }
+
+  expect_failures = [
+    check.external_db_inputs_require_create_database_false,
+    check.redis_auth_token_requires_external_redis,
+  ]
+}
+
+# An external database still needs a password source, and in this mode only
+# the reference can supply it.
+run "infrastructure_only_requires_db_password_secret_ref_on_external_database" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = false
+    create_database             = false
+    db_host                     = "db.internal.example.com"
+  }
+
+  expect_failures = [var.db_password_secret_ref]
 }
 
 # A caller's *_secret_ref still wins over the fixed names: only the fallback
