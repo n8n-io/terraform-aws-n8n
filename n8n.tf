@@ -140,6 +140,22 @@ locals {
     var.n8n_otel_exporter_otlp_headers == null ? {} : { N8N_OTEL_EXPORTER_OTLP_HEADERS = var.n8n_otel_exporter_otlp_headers },
   )
 
+  # N8N_LOG_STREAMING_DESTINATIONS for env.shared, same shape as the OTLP
+  # headers above: a secretKeyRef when n8n_log_streaming_destinations_secret_ref
+  # is set, the JSON-encoded literal list when it is non-empty, or nothing.
+  # Mutually exclusive (validation on the _secret_ref variable).
+  n8n_log_streaming_destinations_env = merge(
+    var.n8n_log_streaming_destinations_secret_ref == null ? {} : {
+      N8N_LOG_STREAMING_DESTINATIONS = {
+        secretKeyRef = {
+          name = var.n8n_log_streaming_destinations_secret_ref.name
+          key  = var.n8n_log_streaming_destinations_secret_ref.key
+        }
+      }
+    },
+    length(var.n8n_log_streaming_destinations) == 0 ? {} : { N8N_LOG_STREAMING_DESTINATIONS = jsonencode(var.n8n_log_streaming_destinations) },
+  )
+
   # Rendered through env.shared as a secretKeyRef reference rather than the
   # chart's license.existingSecret block: chart 2.0's n8n.secretEnv helper
   # only ever maps license.existingSecret to N8N_LICENSE_ACTIVATION_KEY,
@@ -702,14 +718,13 @@ locals {
     # n8n Enterprise log streaming, managed declaratively via env vars
     # (settings-env-vars activation pattern, n8n >= 2.19.0). When the
     # master switch is on, n8n reapplies the destinations on every startup
-    # and locks the Log Streaming UI read-only. The destinations list is
-    # JSON-encoded — n8n expects a JSON array in
-    # N8N_LOG_STREAMING_DESTINATIONS. When the master switch is off the
-    # block collapses to {} and destinations stay UI-managed.
-    var.n8n_log_streaming_managed_by_env ? merge(
-      { N8N_LOG_STREAMING_MANAGED_BY_ENV = "true" },
-      length(var.n8n_log_streaming_destinations) > 0 ? { N8N_LOG_STREAMING_DESTINATIONS = jsonencode(var.n8n_log_streaming_destinations) } : {},
-    ) : {},
+    # and locks the Log Streaming UI read-only. n8n expects a JSON array in
+    # N8N_LOG_STREAMING_DESTINATIONS. When the master switch is off both
+    # entries collapse to {} and destinations stay UI-managed. The
+    # destinations are a separate entry because they can be a secretKeyRef
+    # object rather than a string (see local.n8n_otel_headers_env).
+    var.n8n_log_streaming_managed_by_env ? { N8N_LOG_STREAMING_MANAGED_BY_ENV = "true" } : {},
+    var.n8n_log_streaming_managed_by_env ? local.n8n_log_streaming_destinations_env : {},
 
     # File-based credential overwrites from a caller-managed Secret. The
     # matching volume and read-only mount are assembled in locals.tf and
@@ -1957,9 +1972,10 @@ check "execution_data_s3_requires_n8n_2_27" {
 check "log_streaming_destinations_require_managed_by_env" {
   assert {
     condition = var.n8n_log_streaming_managed_by_env ? true : (
-      length(var.n8n_log_streaming_destinations) == 0
+      length(var.n8n_log_streaming_destinations) == 0 &&
+      var.n8n_log_streaming_destinations_secret_ref == null
     )
-    error_message = "n8n_log_streaming_destinations is set, but n8n_log_streaming_managed_by_env is false — the destinations will be ignored and no N8N_LOG_STREAMING_* env vars will be set on the n8n pods. Set n8n_log_streaming_managed_by_env = true to apply them, or clear the destinations to silence this warning."
+    error_message = "n8n_log_streaming_destinations or n8n_log_streaming_destinations_secret_ref is set, but n8n_log_streaming_managed_by_env is false — the destinations will be ignored and no N8N_LOG_STREAMING_* env vars will be set on the n8n pods. Set n8n_log_streaming_managed_by_env = true to apply them, or clear the destinations to silence this warning."
   }
 }
 

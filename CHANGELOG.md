@@ -160,6 +160,15 @@ before you apply. The changes that need a decision or an action:
   Terraform state, the Helm release and the chart 2.0 env ConfigMaps, where
   the literal `n8n_otel_exporter_otlp_headers` now lands. Mutually exclusive
   with `n8n_otel_exporter_otlp_headers`.
+- `n8n_log_streaming_destinations_secret_ref`: reads the log streaming
+  destinations JSON (`N8N_LOG_STREAMING_DESTINATIONS`) from a caller-managed
+  Kubernetes Secret (key defaults to `destinations`), rendered into
+  `env.shared` as a `secretKeyRef`. The module records only the Secret name
+  and key, so webhook headers and Sentry DSNs stay out of its Terraform
+  state, the Helm release and the chart 2.0 env ConfigMaps. Populate the
+  Secret outside Terraform to keep them out of state entirely.
+  Mutually exclusive with a non-empty `n8n_log_streaming_destinations`;
+  ignored while `n8n_log_streaming_managed_by_env = false`.
 
 ### Changed
 
@@ -226,7 +235,10 @@ before you apply. The changes that need a decision or an action:
     ConfigMaps in the n8n namespace can read them, which includes
     `n8n_otel_exporter_otlp_headers` and `n8n_log_streaming_destinations`.
     Use `n8n_otel_exporter_otlp_headers_secret_ref` for collector
-    credentials.
+    credentials and `n8n_log_streaming_destinations_secret_ref` for
+    destination credentials. Switching does not remove the old value from
+    earlier state versions or Helm release revisions, so rotate credentials
+    you supplied as literals.
   - The Kubernetes Secret `secretRefs.existingSecret` points at
     (`kubernetes_secret.n8n`, or the caller's own Secret via
     `n8n_encryption_key_secret_ref`) is now read for only `N8N_ENCRYPTION_KEY`.

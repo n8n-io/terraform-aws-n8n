@@ -3490,7 +3490,7 @@ variable "n8n_log_streaming_managed_by_env" {
 }
 
 variable "n8n_log_streaming_destinations" {
-  description = "List of log streaming destination objects, JSON-encoded into N8N_LOG_STREAMING_DESTINATIONS. Each entry must set type to webhook, syslog, or sentry, plus the type-specific fields documented at <https://docs.n8n.io/log-streaming/#configure-using-environment-variables> (common fields: label, enabled, subscribedEvents, anonymizeAuditMessages, circuitBreaker). Typed as any because the three destination shapes differ structurally. Marked sensitive because webhook headers and Sentry DSNs typically carry credentials. The value is still a literal value: it is persisted in plaintext in Terraform state and the Helm release, and chart 2.0 renders it into the n8n env ConfigMaps (loaded with envFrom), readable by anyone who can read ConfigMaps in the n8n namespace. Ignored when n8n_log_streaming_managed_by_env = false."
+  description = "List of log streaming destination objects, JSON-encoded into N8N_LOG_STREAMING_DESTINATIONS. Each entry must set type to webhook, syslog, or sentry, plus the type-specific fields documented at <https://docs.n8n.io/log-streaming/#configure-using-environment-variables> (common fields: label, enabled, subscribedEvents, anonymizeAuditMessages, circuitBreaker). Typed as any because the three destination shapes differ structurally. Marked sensitive because webhook headers and Sentry DSNs typically carry credentials. The value is still a literal value: it is persisted in plaintext in Terraform state and the Helm release, and chart 2.0 renders it into the n8n env ConfigMaps (loaded with envFrom), readable by anyone who can read ConfigMaps in the n8n namespace. For destinations that carry credentials, prefer n8n_log_streaming_destinations_secret_ref, which keeps the value out of Terraform and out of the ConfigMaps. Mutually exclusive with n8n_log_streaming_destinations_secret_ref. Ignored when n8n_log_streaming_managed_by_env = false."
   type        = any
   default     = []
   nullable    = false
@@ -3510,6 +3510,40 @@ variable "n8n_log_streaming_destinations" {
       contains(["webhook", "syslog", "sentry"], try(d.type, "missing"))
     ]) : false
     error_message = "Each n8n_log_streaming_destinations entry must be an object with type set to one of: webhook, syslog, sentry."
+  }
+}
+
+variable "n8n_log_streaming_destinations_secret_ref" {
+  description = "Existing Kubernetes Secret name and key, in var.namespace (the namespace n8n is deployed into), holding the log streaming destinations as a JSON array string (the same shape n8n_log_streaming_destinations is JSON-encoded into, e.g. `[{\"type\":\"webhook\",\"enabled\":true,\"url\":\"https://hooks.example.com/n8n\"}]`). Set enabled to true on each destination: n8n applies a destination without it as disabled, so it sends nothing. Rendered into env.shared as a secretKeyRef reference for N8N_LOG_STREAMING_DESTINATIONS, which chart 2.0 places in each n8n container's explicit env list rather than the env ConfigMap. The module only passes the name and key, so this module never writes the value to Terraform state or the Helm release, and it does not validate its contents. Populate the Secret outside Terraform to keep the value out of state entirely. Mutually exclusive with a non-empty n8n_log_streaming_destinations. key defaults to \"destinations\" when omitted. The module does not verify that the Secret exists or carries the key: a missing key surfaces only as a pod stuck in CreateContainerConfigError. Pods read the value at start, so changing it does not restart them: run a rollout restart of the n8n Deployments after you rotate it. Ignored when n8n_log_streaming_managed_by_env = false."
+  type = object({
+    name = string
+    key  = optional(string, "destinations")
+  })
+  default = null
+
+  validation {
+    condition     = var.n8n_log_streaming_destinations_secret_ref == null ? true : nonsensitive(length(var.n8n_log_streaming_destinations) == 0)
+    error_message = "Set at most one of n8n_log_streaming_destinations and n8n_log_streaming_destinations_secret_ref: both map to N8N_LOG_STREAMING_DESTINATIONS."
+  }
+
+  validation {
+    condition = (
+      var.n8n_log_streaming_destinations_secret_ref == null ? true :
+      can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$", var.n8n_log_streaming_destinations_secret_ref.name))
+      && length(var.n8n_log_streaming_destinations_secret_ref.name) <= 253
+    )
+    error_message = "n8n_log_streaming_destinations_secret_ref.name must be a DNS-1123 subdomain of 253 characters or fewer, which is what Kubernetes requires of a Secret name: lowercase alphanumerics, hyphens and dots, starting and ending with an alphanumeric (e.g. \"n8n-log-streaming\")."
+  }
+
+  validation {
+    condition = (
+      var.n8n_log_streaming_destinations_secret_ref == null ? true :
+      can(regex("^[-._a-zA-Z0-9]+$", var.n8n_log_streaming_destinations_secret_ref.key))
+      && length(var.n8n_log_streaming_destinations_secret_ref.key) <= 253
+      && !contains([".", ".."], var.n8n_log_streaming_destinations_secret_ref.key)
+      && !startswith(var.n8n_log_streaming_destinations_secret_ref.key, "..")
+    )
+    error_message = "n8n_log_streaming_destinations_secret_ref.key must be a valid Secret key of 253 characters or fewer: alphanumerics, '-', '_' and '.' only, and not \".\", \"..\" or a name starting with \"..\", which Kubernetes rejects."
   }
 }
 

@@ -608,8 +608,13 @@ which changes three things:
 - **Literal values are readable from ConfigMaps.** Anyone who can read
   ConfigMaps in the n8n namespace can read them. This also applies to
   `n8n_otel_exporter_otlp_headers` and `n8n_log_streaming_destinations`.
-  For collector credentials, switch to
-  `n8n_otel_exporter_otlp_headers_secret_ref`.
+  To keep these values in a Kubernetes Secret you own, switch to
+  `n8n_otel_exporter_otlp_headers_secret_ref` for collector credentials and
+  `n8n_log_streaming_destinations_secret_ref` for destination credentials
+  (the Secret holds the JSON array the list would have been encoded into).
+  Switching does not remove the old value from earlier Terraform state
+  versions or Helm release revisions, so rotate credentials you supplied as
+  literals.
 
 **License cert and extra CA users: nothing to change.** `N8N_LICENSE_CERT`
 (`n8n_license_cert_secret_ref`) and `NODE_EXTRA_CA_CERTS`

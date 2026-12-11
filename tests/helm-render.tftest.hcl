@@ -252,12 +252,24 @@ run "observability_and_integrations" {
     n8n_otel_exporter_otlp_endpoint           = "http://otel-collector.observability.svc.cluster.local:4318"
     n8n_otel_exporter_otlp_headers_secret_ref = { name = "otel-headers" }
     n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "log-streaming" }
+    n8n_external_secrets_update_interval      = 600
+    n8n_external_secrets_aws_enabled          = true
+    n8n_external_secrets_aws_secret_names     = ["n8n/workflow-vault"]
+  }
+}
+
+# The literal destinations list renders N8N_LOG_STREAMING_DESTINATIONS as a JSON
+# string, a different value shape from the Secret reference above. The two
+# inputs are mutually exclusive, so it needs its own run.
+run "log_streaming_literal_destinations" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env = true
     n8n_log_streaming_destinations = [
       { type = "webhook", url = "https://hooks.example.com/n8n" },
     ]
-    n8n_external_secrets_update_interval  = 600
-    n8n_external_secrets_aws_enabled      = true
-    n8n_external_secrets_aws_secret_names = ["n8n/workflow-vault"]
   }
 }
 
