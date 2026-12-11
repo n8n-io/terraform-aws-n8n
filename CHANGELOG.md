@@ -444,6 +444,20 @@ before you apply. The changes that need a decision or an action:
 
 ### Fixed
 
+- **The weekly version drift report now authenticates its GitHub release
+  lookups** ([#230](https://github.com/n8n-io/terraform-aws-n8n/issues/230)).
+  Every GitHub release lookup in `tests/scripts/check-version-drift.sh`
+  failed in the 7 December run, and the report still looked green because
+  the script exits 0 by design. GitHub's unauthenticated rate limit is the
+  likely cause, but the script did not record the HTTP status.
+  `.github/workflows/version-drift.yml` now passes the workflow's per-run
+  `GH_TOKEN`, and the script sends it to `api.github.com` only, on curl's
+  standard input rather than its command-line arguments. A non-200 response
+  now prints its HTTP status to stderr, and a failed transfer prints
+  `HTTP none`. The pinned checkov version and the #158 latest-checkov check
+  now read checkov from PyPI (the Python Package Index), where CI installs
+  it. Without `GH_TOKEN`, the GitHub lookups run unauthenticated as before.
+  No change for callers: no Terraform input, output or resource changes.
 - **`tests/scripts/smoke-test.sh` no longer warns about a missing leader on a
   healthy multi-main deployment** (#220). The check looked for
   `Leader is now this instance` in each main pod's last 300 log lines, but
