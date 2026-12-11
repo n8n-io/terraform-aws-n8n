@@ -257,8 +257,10 @@ run "infrastructure_only_creates_no_kubernetes_or_helm_resource" {
 }
 
 # The Secrets and the ServiceAccount each have an input that switches them on.
-# A separate run from the one above, because these inputs need an external
-# Redis and a custom image to plan without unrelated warnings.
+# A separate run from the one above: Redis AUTH needs module-managed Redis with
+# transit encryption, which creates kubernetes_secret.n8n_redis on the default
+# path, and the pull secrets need a custom image to plan without unrelated
+# warnings.
 run "infrastructure_only_skips_secrets_its_inputs_would_otherwise_create" {
   command = plan
 
@@ -519,6 +521,39 @@ run "infrastructure_only_rejects_literal_redis_auth_token_on_external_redis" {
   }
 
   expect_failures = [var.redis_auth_token]
+}
+
+# The rejection is scoped to the external paths. On the module-managed database
+# and Redis both literals stay ignored, as in every mode: only the existing
+# ignored-input warnings fire, and no input validation does.
+run "infrastructure_only_accepts_ignored_literals_on_managed_paths" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources      = false
+    redis_transit_encryption_enabled = true
+    db_password                      = "ignored-on-managed-database"
+    redis_auth_token                 = "ignored-on-managed-redis-0123456789"
+  }
+
+  expect_failures = [
+    check.external_db_inputs_require_create_database_false,
+    check.redis_auth_token_requires_external_redis,
+  ]
+}
+
+# An external database still needs a password source, and in this mode only
+# the reference can supply it.
+run "infrastructure_only_requires_db_password_secret_ref_on_external_database" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = false
+    create_database             = false
+    db_host                     = "db.internal.example.com"
+  }
+
+  expect_failures = [var.db_password_secret_ref]
 }
 
 # A caller's *_secret_ref still wins over the fixed names: only the fallback
