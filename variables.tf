@@ -2303,7 +2303,7 @@ variable "db_password_secret_ref" {
 
   validation {
     condition     = var.db_password_secret_ref == null || var.db_password == null
-    error_message = (var.create_kubernetes_resources || var.create_database) ? "Both db_password and db_password_secret_ref are set. Only one may supply the database password: remove db_password to consume the referenced Secret, or remove db_password_secret_ref to keep passing the value directly." : "Both db_password and db_password_secret_ref are set. Remove db_password: with create_kubernetes_resources = false and create_database = false the module creates no Kubernetes Secret, so only db_password_secret_ref can supply the database password. See docs/infrastructure-only.md."
+    error_message = "Both db_password and db_password_secret_ref are set. Only one may supply the database password: remove db_password to consume the referenced Secret, or remove db_password_secret_ref to keep passing the value directly."
   }
 
   validation {
@@ -2834,7 +2834,7 @@ variable "redis_auth_token_secret_ref" {
 
   validation {
     condition     = var.redis_auth_token_secret_ref == null || var.redis_auth_token == null
-    error_message = (var.create_kubernetes_resources || var.create_elasticache) ? "Both redis_auth_token and redis_auth_token_secret_ref are set. Only one may supply the Redis AUTH token: remove redis_auth_token to consume the referenced Secret, or remove redis_auth_token_secret_ref to keep passing the value directly." : "Both redis_auth_token and redis_auth_token_secret_ref are set. Remove redis_auth_token: with create_kubernetes_resources = false and create_elasticache = false the module creates no Kubernetes Secret, so only redis_auth_token_secret_ref can supply the Redis AUTH token. See docs/infrastructure-only.md."
+    error_message = "Both redis_auth_token and redis_auth_token_secret_ref are set. Only one may supply the Redis AUTH token: remove redis_auth_token to consume the referenced Secret, or remove redis_auth_token_secret_ref to keep passing the value directly."
   }
 }
 
